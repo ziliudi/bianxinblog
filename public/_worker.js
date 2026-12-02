@@ -1,5 +1,5 @@
 // xinblog 后端 API（单文件 Worker）
-// 部署方式：Cloudflare Pages + _routes.json + 4 个 D1 数据库
+// 部署方式：Cloudflare Pages + _routes.json + 3 个 D1 数据库 + R2 媒体桶
 // 注意：表结构由用户在 Cloudflare Dashboard 或 wrangler 中手动执行 SQL 初始化，Worker 只处理 API。
 
 import { connect } from 'cloudflare:sockets';
@@ -7990,7 +7990,7 @@ export default {
         return jsonResponse(
           500,
           { _debug: getBindingDebugInfo(env, err) },
-          'D1 数据库绑定异常，请检查 DB_CONFIG/DB_USERS/DB_POSTS/MEDIA_BUCKET 是否已在 Cloudflare Dashboard 中正确绑定并重新部署。',
+          'D1 数据库绑定异常，请检查 DB_CONFIG/DB_USERS/DB_POSTS 是否已正确绑定，并确认 MEDIA_BUCKET R2 储存桶绑定已配置。',
           500
         );
       }
