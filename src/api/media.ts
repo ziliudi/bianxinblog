@@ -101,7 +101,10 @@ export function isMediaUrl(src: string | undefined): boolean {
 
 export function extractMediaId(src: string | undefined): string | null {
   if (!src) return null;
-  const match = src.match(/\\/api\\/v1\\/media\\/(.+)$/);
-  if (!match) return null;
-  try { return decodeURIComponent(match[1]); } catch { return match[1]; }
+  const marker = '/api/v1/media/';
+  const index = src.indexOf(marker);
+  if (index < 0) return null;
+  const raw = src.slice(index + marker.length).split('?')[0].split('#')[0];
+  if (!raw) return null;
+  try { return decodeURIComponent(raw); } catch { return raw; }
 }
