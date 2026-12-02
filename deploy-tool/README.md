@@ -30,12 +30,13 @@ npm run build
 需要在目标账户范围授予：
 
 - Pages: Write
-- D1: Edit
-- Workers Scripts: Edit（按部署者要求保留；当前博客后端是 Pages Worker，随 Pages 部署，不另建重复 Worker）
-- Workers R2 Storage: Edit
-- Account Settings: Read（用于读取账户列表；部分账户也可使用 Memberships Read 以满足账户发现权限）
+- D1: Edit / Write
+- Workers Scripts: Write（按部署者要求保留；当前博客后端是 Pages Worker，随 Pages 部署，不另建重复 Worker）
+- Workers R2 Storage: Write
+- Account Settings: Read
+- Memberships: Read（用于读取当前用户可访问的账户列表）
 
-Token 只保存在当前页面 JavaScript 内存变量中，不写入浏览器持久存储，也不传到部署工具的服务器。关闭或刷新页面后会清除。
+Token 只保存在当前页面 JavaScript 内存变量中，不写入浏览器持久存储。由于 Cloudflare API 不适合从浏览器跨域直连，页面会将 Token 通过同源 Pages Function 短暂转发至 Cloudflare API；Function 不写入数据库、KV、日志或其他持久存储。关闭或刷新页面后，浏览器内存中的 Token 即清除。
 
 ## GitHub 连接前提
 
@@ -47,4 +48,4 @@ Cloudflare Pages Git Integration 使用 Cloudflare 的 GitHub App。必须先在
 - SQL 使用 `CREATE TABLE IF NOT EXISTS`、`INSERT OR IGNORE` 等初始化语句；不要将它作为现有生产库的迁移工具。
 - 运行初始化 SQL 前仍应备份现有数据库。
 - 当前 XinBlog 后端由 Pages Worker `public/_worker.js` 提供，部署时应在 Pages 项目上配置绑定，不需要再创建一个独立的 Workers Script。
-- API Token 不会被工具保存；浏览器与 Cloudflare API 的网络请求直接通信。
+- API Token 不会被工具保存。浏览器只请求本 Pages 项目的 `/api/cf/*` 同源接口；该接口仅允许部署所需的 Cloudflare API 路径与 HTTP 方法，并将 Token 转发给 Cloudflare。
