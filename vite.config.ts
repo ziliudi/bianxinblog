@@ -2,12 +2,14 @@ import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
+const buildOutDir = process.env.CF_PAGES ? path.resolve(__dirname, 'dist') : path.resolve(__dirname, '../deploy')
+
 function cleanOldAssets(): Plugin {
   return {
     name: 'clean-old-assets',
     async writeBundle(_options, bundle) {
       const fs = await import('fs/promises')
-      const outDir = path.resolve(__dirname, '../deploy')
+      const outDir = buildOutDir
       const assetsDir = path.join(outDir, 'assets')
       const emitted = new Set<string>(Object.keys(bundle))
       const files = await fs.readdir(assetsDir).catch(() => [] as string[])
@@ -34,7 +36,7 @@ export default defineConfig({
     host: true,
   },
   build: {
-    outDir: '../deploy',
+    outDir: process.env.CF_PAGES ? 'dist' : '../deploy',
     emptyOutDir: false,
   },
 })
