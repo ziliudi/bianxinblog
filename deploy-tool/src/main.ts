@@ -9,7 +9,7 @@ type Deployment = { id?: string; url?: string };
 const OWNER = 'ziliudi';
 const REPO = 'bianxinblog';
 const BRANCH = 'main';
-const API = 'https://api.cloudflare.com/client/v4';
+const API = '/api/cf';
 const BUCKET = 'xinblogmedia';
 const DATABASES = [
   { name: 'myblog-config', binding: 'DB_CONFIG', sql: 'config.sql' },
