@@ -125,7 +125,7 @@ export async function deleteAdminPost(id: number): Promise<{ msg?: string }> {
 // ---------- 媒体管理 ----------
 
 export interface AdminMedia {
-  id: string
+  id: string;
   name: string;
   mime_type: string;
   size: number;
@@ -198,8 +198,8 @@ export async function fetchAdminMediaUsageDetail(): Promise<AdminMediaUsageDetai
 export async function updateAdminMedia(
   id: string,
   input: AdminMediaUpdateInput
-): Promise<{ msg?: string; data?: { id: string url: string; size: number } }> {
-  const res = await apiPatch<{ id: string url: string; size: number }>(`/api/v1/admin/media/${encodeURIComponent(id)}`, input);
+): Promise<{ msg?: string; data?: { id: string; url: string; size: number } }> {
+  const res = await apiPatch<{ id: string; url: string; size: number }>(`/api/v1/admin/media/${encodeURIComponent(id)}`, input);
   if (res.code !== 0) return { msg: res.msg };
   return { data: res.data };
 }
