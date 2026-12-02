@@ -1463,13 +1463,13 @@ async function getDashboard(request, env, user) {
     await Promise.all([
       env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM posts').first().then((r) => r.c),
       env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM tags').first().then((r) => r.c),
-      env.DB_MEDIA.prepare('SELECT COUNT(*) as c FROM media').first().then((r) => r.c),
+      listAllMedia(getMediaBucket(env)).then((items) => items.length),
       env.DB_USERS.prepare('SELECT COUNT(*) as c FROM users').first().then((r) => r.c),
       countByDay(env.DB_POSTS, 'posts'),
       countByDay(env.DB_POSTS, 'comments'),
       countByDay(env.DB_POSTS, 'likes'),
       countByDay(env.DB_USERS, 'users'),
-      countByDay(env.DB_MEDIA, 'media'),
+      listAllMedia(getMediaBucket(env)).then((items) => { const counts = {}; for (const item of items) { const day = item.uploaded.toISOString().slice(0, 10); if (item.uploaded.toISOString() >= sinceIso) counts[day] = (counts[day] || 0) + 1; } return fill(Object.keys(counts).map((day) => ({ day: day, c: counts[day] }))); }),
       env.DB_POSTS.prepare('SELECT COALESCE(SUM(views),0) AS v FROM posts').first(),
     ]);
 
@@ -1886,395 +1886,255 @@ async function clearAdminActiveTheme(request, env, user) {
   return jsonResponse(0, null, '已恢复默认主题');
 }
 
-const MAX_MEDIA_CHUNK_SIZE = 80 * 1024; // 80KB base64 per chunk, well under D1 100KB statement limit
+const MAX_MEDIA_CHUNK_SIZE = 80 * 1024;
+const MAX_MEDIA_SIZE = 20 * 1024 * 1024;
+const MEDIA_FOLDERS = new Set(['site-icons', 'backgrounds', 'post-images']);
+
+function getMediaBucket(env) {
+  if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.put !== 'function') {
+    throw new Error('缺少 MEDIA_BUCKET R2 绑定，请将 xinblogmedia 储存桶绑定到 Worker。');
+  }
+  return env.MEDIA_BUCKET;
+}
+
+function normalizeMediaFolder(folder) {
+  return MEDIA_FOLDERS.has(String(folder || '')) ? String(folder) : 'post-images';
+}
+
+function safeMediaName(name) {
+  return String(name || 'image.jpg').split(/[\\/]/).pop().replace(/[^\w.\-\u4e00-\u9fa5]/g, '_').slice(-120) || 'image.jpg';
+}
+
+function decodeMediaBase64(value) {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function mediaUrl(key) {
+  return '/api/v1/media/' + key.split('/').map(encodeURIComponent).join('/');
+}
+
+function mediaKeyFromRequest(request, prefix) {
+  const pathname = new URL(request.url).pathname;
+  return pathname.slice(prefix.length).split('/').map(decodeURIComponent).join('/');
+}
+
+function mediaRecord(object) {
+  const meta = object.customMetadata || {};
+  return {
+    id: object.key,
+    name: meta.name || object.key.split('/').pop(),
+    mime_type: object.httpMetadata && object.httpMetadata.contentType || meta.mimeType || 'application/octet-stream',
+    size: object.size,
+    width: meta.width ? Number(meta.width) : null,
+    height: meta.height ? Number(meta.height) : null,
+    chunk_count: 0,
+    created_at: object.uploaded ? object.uploaded.toISOString() : '',
+  };
+}
+
+async function listAllMedia(bucket) {
+  const all = [];
+  let cursor;
+  do {
+    const page = await bucket.list({ cursor: cursor, limit: 1000 });
+    all.push.apply(all, page.objects.filter(function (item) { return !item.key.startsWith('_uploads/'); }));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return all;
+}
 
 async function uploadMedia(request, env, user) {
+  const bucket = getMediaBucket(env);
   const body = await request.json();
-  const name = String(body.name || 'image.jpg');
-  const mimeType = String(body.mimeType || 'image/jpeg');
   const base64 = String(body.base64 || '');
-  const width = body.width ? parseInt(body.width, 10) : null;
-  const height = body.height ? parseInt(body.height, 10) : null;
-
+  const mimeType = String(body.mimeType || 'image/jpeg');
   if (!base64) return jsonResponse(400, null, '图片数据为空');
   if (!mimeType.startsWith('image/')) return jsonResponse(400, null, '仅支持图片');
-  if (base64.length > MAX_MEDIA_CHUNK_SIZE) {
-    return jsonResponse(413, null, '图片超过单接口上限，请使用分片上传');
-  }
-
-  const size = Math.floor(base64.length * 0.75);
-  const result = await env.DB_MEDIA.prepare(
-    'INSERT INTO media (name, mime_type, size, base64_data, width, height, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  )
-    .bind(name, mimeType, size, base64, width, height, 0, now())
-    .run();
-
-  const id = result.meta ? result.meta.last_row_id : null;
-  return jsonResponse(0, { id, url: `/api/v1/media/${id}`, size }, '上传成功');
+  const bytes = decodeMediaBase64(base64);
+  if (bytes.byteLength > MAX_MEDIA_SIZE) return jsonResponse(413, null, '图片不能超过 20MB');
+  const name = safeMediaName(body.name);
+  const key = normalizeMediaFolder(body.folder) + '/' + crypto.randomUUID() + '-' + name;
+  await bucket.put(key, bytes, {
+    httpMetadata: { contentType: mimeType, cacheControl: 'public, max-age=31536000, immutable' },
+    customMetadata: {
+      name: name, mimeType: mimeType,
+      width: body.width ? String(body.width) : '',
+      height: body.height ? String(body.height) : '',
+      uploadedBy: String(user && user.id || ''),
+    },
+  });
+  return jsonResponse(0, { id: key, url: mediaUrl(key), size: bytes.byteLength }, '上传成功');
 }
 
 async function initMediaUpload(request, env, user) {
+  const bucket = getMediaBucket(env);
   const body = await request.json();
-  const name = String(body.name || 'image.jpg');
+  const size = Number(body.size || 0);
+  const chunkCount = Number(body.chunkCount || 0);
   const mimeType = String(body.mimeType || 'image/jpeg');
-  const size = parseInt(body.size || '0', 10);
-  const chunkCount = parseInt(body.chunkCount || '0', 10);
-  const width = body.width ? parseInt(body.width, 10) : null;
-  const height = body.height ? parseInt(body.height, 10) : null;
-
-  if (!chunkCount || chunkCount <= 0) return jsonResponse(400, null, '分片数量无效');
-  if (!size) return jsonResponse(400, null, '文件大小无效');
+  if (!Number.isInteger(chunkCount) || chunkCount < 1) return jsonResponse(400, null, '分片数量无效');
+  if (!Number.isFinite(size) || size <= 0 || size > MAX_MEDIA_SIZE) return jsonResponse(413, null, '图片大小无效或超过 20MB');
   if (!mimeType.startsWith('image/')) return jsonResponse(400, null, '仅支持图片');
-
-  const result = await env.DB_MEDIA.prepare(
-    'INSERT INTO media (name, mime_type, size, base64_data, width, height, chunk_count, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  )
-    .bind(name, mimeType, size, '', width, height, chunkCount, now())
-    .run();
-
-  const id = result.meta ? result.meta.last_row_id : null;
-  return jsonResponse(0, { id }, '初始化成功');
+  const id = crypto.randomUUID();
+  await bucket.put('_uploads/' + id + '/meta.json', JSON.stringify({
+    name: safeMediaName(body.name), mimeType: mimeType, size: size, chunkCount: chunkCount,
+    folder: normalizeMediaFolder(body.folder),
+    width: body.width ? String(body.width) : '',
+    height: body.height ? String(body.height) : '',
+    uploadedBy: String(user && user.id || ''),
+  }), { httpMetadata: { contentType: 'application/json' } });
+  return jsonResponse(0, { id: id }, '初始化成功');
 }
 
 async function uploadMediaChunk(request, env, user) {
-  const pathParts = new URL(request.url).pathname.split('/');
-  const mediaId = parseInt(pathParts[pathParts.length - 1], 10);
-  if (!mediaId) return jsonResponse(400, null, '媒体 ID 无效');
-
+  const bucket = getMediaBucket(env);
+  const id = decodeURIComponent(new URL(request.url).pathname.split('/').pop() || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return jsonResponse(400, null, '上传任务 ID 无效');
   const body = await request.json();
-  const chunkIndex = parseInt(body.chunkIndex ?? body.chunk_index ?? '0', 10);
-  const chunkData = String(body.chunkData ?? body.chunk_data ?? '');
-
-  if (!chunkData) return jsonResponse(400, null, '分片数据为空');
-  if (chunkData.length > MAX_MEDIA_CHUNK_SIZE) return jsonResponse(413, null, '分片过大');
-
-  await env.DB_MEDIA.prepare(
-    'INSERT INTO media_chunks (media_id, chunk_index, chunk_data, created_at) VALUES (?, ?, ?, ?)'
-  )
-    .bind(mediaId, chunkIndex, chunkData, now())
-    .run();
-
+  const index = Number(body.chunkIndex ?? body.chunk_index ?? -1);
+  const data = String(body.chunkData ?? body.chunk_data ?? '');
+  if (!data || data.length > MAX_MEDIA_CHUNK_SIZE) return jsonResponse(413, null, '分片为空或过大');
+  const metaObject = await bucket.get('_uploads/' + id + '/meta.json');
+  if (!metaObject) return jsonResponse(404, null, '上传任务不存在');
+  const meta = await metaObject.json();
+  if (!Number.isInteger(index) || index < 0 || index >= meta.chunkCount) return jsonResponse(400, null, '分片序号无效');
+  await bucket.put('_uploads/' + id + '/' + index, data);
   return jsonResponse(0, null, '分片上传成功');
 }
 
 async function finalizeMediaUpload(request, env, user) {
-  const pathParts = new URL(request.url).pathname.split('/');
-  const mediaId = parseInt(pathParts[pathParts.length - 1], 10);
-  if (!mediaId) return jsonResponse(400, null, '媒体 ID 无效');
-
-  const media = await env.DB_MEDIA.prepare('SELECT chunk_count FROM media WHERE id = ?')
-    .bind(mediaId)
-    .first();
-  if (!media) return jsonResponse(404, null, '媒体不存在');
-
-  const chunkRows = await env.DB_MEDIA.prepare(
-    'SELECT chunk_index FROM media_chunks WHERE media_id = ? ORDER BY chunk_index ASC'
-  )
-    .bind(mediaId)
-    .all();
-
-  const uploaded = new Set((chunkRows.results || []).map((r) => r.chunk_index));
-  const missing = [];
-  for (let i = 0; i < media.chunk_count; i++) {
-    if (!uploaded.has(i)) missing.push(i);
+  const bucket = getMediaBucket(env);
+  const id = decodeURIComponent(new URL(request.url).pathname.split('/').pop() || '');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return jsonResponse(400, null, '上传任务 ID 无效');
+  const metaObject = await bucket.get('_uploads/' + id + '/meta.json');
+  if (!metaObject) return jsonResponse(404, null, '上传任务不存在');
+  const meta = await metaObject.json();
+  const chunks = [];
+  let total = 0;
+  for (let i = 0; i < meta.chunkCount; i++) {
+    const part = await bucket.get('_uploads/' + id + '/' + i);
+    if (!part) return jsonResponse(400, { missing: [i] }, '缺少分片 ' + i);
+    const bytes = decodeMediaBase64(await part.text());
+    chunks.push(bytes);
+    total += bytes.byteLength;
+    if (total > MAX_MEDIA_SIZE) return jsonResponse(413, null, '图片不能超过 20MB');
   }
-  if (missing.length > 0) {
-    return jsonResponse(400, { missing }, `缺少分片: ${missing.join(', ')}`);
-  }
-
-  return jsonResponse(0, { id: mediaId, url: `/api/v1/media/${mediaId}` }, '上传完成');
-}
-
-async function getMedia(env, id, request, ctx) {
-  const cacheKey = new URL(request.url);
-  let response;
-  try {
-    response = await caches.default.match(cacheKey);
-    if (response) return response;
-  } catch {
-    // 缓存读取失败时继续回源
-  }
-
-  const row = await env.DB_MEDIA.prepare(
-    'SELECT id, name, mime_type, size, base64_data, width, height, chunk_count FROM media WHERE id = ?'
-  )
-    .bind(id)
-    .first();
-  if (!row) return new Response('Not found', { status: 404 });
-
-  const mimeType = String(row.mime_type || 'image/jpeg');
-  let base64 = String(row.base64_data || '');
-
-  if (row.chunk_count > 0) {
-    const chunkRows = await env.DB_MEDIA.prepare(
-      'SELECT chunk_data FROM media_chunks WHERE media_id = ? ORDER BY chunk_index ASC'
-    )
-      .bind(id)
-      .all();
-    const chunks = (chunkRows.results || []).map((r) => String(r.chunk_data || ''));
-    if (chunks.length !== row.chunk_count) {
-      return new Response('Media incomplete', { status: 500 });
-    }
-    base64 = chunks.join('');
-  }
-
-  if (!base64) {
-    return new Response('Media data empty', { status: 500 });
-  }
-
-  let binary;
-  try {
-    binary = Uint8Array.from(
-      atob(base64)
-        .split('')
-        .map((c) => c.charCodeAt(0))
-    );
-  } catch (e) {
-    return new Response('Media decode failed', { status: 500 });
-  }
-  response = new Response(binary, {
-    headers: {
-      'Content-Type': mimeType,
-      'Cache-Control': 'public, max-age=86400',
-      'Content-Length': String(binary.length),
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+  const key = meta.folder + '/' + crypto.randomUUID() + '-' + meta.name;
+  await bucket.put(key, merged, {
+    httpMetadata: { contentType: meta.mimeType, cacheControl: 'public, max-age=31536000, immutable' },
+    customMetadata: {
+      name: meta.name, mimeType: meta.mimeType, width: meta.width || '',
+      height: meta.height || '', uploadedBy: meta.uploadedBy || '',
     },
   });
+  for (let i = 0; i < meta.chunkCount; i++) await bucket.delete('_uploads/' + id + '/' + i);
+  await bucket.delete('_uploads/' + id + '/meta.json');
+  return jsonResponse(0, { id: key, url: mediaUrl(key), size: total }, '上传完成');
+}
 
-  try {
-    ctx.waitUntil(caches.default.put(cacheKey, response.clone()));
-  } catch {
-    // 缓存写入失败不影响响应
-  }
-  return response;
+async function getMedia(env, key, request, ctx) {
+  const bucket = getMediaBucket(env);
+  const object = await bucket.get(key);
+  if (!object) return new Response('Not found', { status: 404 });
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set('ETag', object.httpEtag);
+  headers.set('Cache-Control', 'public, max-age=31536000, immutable');
+  return new Response(object.body, { headers: headers });
 }
 
 async function deleteMedia(request, env, user) {
-  const pathParts = new URL(request.url).pathname.split('/');
-  const mediaId = parseInt(pathParts[pathParts.length - 1], 10);
-  if (!mediaId) return jsonResponse(400, null, '媒体 ID 无效');
-
-  const row = await env.DB_MEDIA.prepare('SELECT id FROM media WHERE id = ?').bind(mediaId).first();
-  if (!row) return jsonResponse(404, null, '媒体不存在');
-
-  await env.DB_MEDIA.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(mediaId).run();
-  await env.DB_MEDIA.prepare('DELETE FROM media WHERE id = ?').bind(mediaId).run();
-
-  // 清理 Cloudflare 缓存中的旧图片
-  try {
-    const publicUrl = new URL(`/api/v1/media/${mediaId}`, request.url);
-    await caches.default.delete(publicUrl);
-  } catch {
-    // 缓存清理失败不影响删除结果
-  }
-
+  const key = mediaKeyFromRequest(request, '/api/v1/admin/media/');
+  if (!key || key.startsWith('_uploads/')) return jsonResponse(400, null, '媒体路径无效');
+  const bucket = getMediaBucket(env);
+  if (!await bucket.head(key)) return jsonResponse(404, null, '媒体不存在');
+  await bucket.delete(key);
+  try { await caches.default.delete(new URL(mediaUrl(key), request.url)); } catch (e) {}
   return jsonResponse(0, null, '删除成功');
 }
 
-async function getMediaBindings(env, mediaId) {
-  const urlPattern = `/api/v1/media/${mediaId}`;
+async function getMediaBindings(env, key) {
+  const pattern = mediaUrl(key);
   const bindings = [];
-
-  // 文章封面与正文引用
-  const posts = await env.DB_POSTS.prepare(
-    `SELECT id, title, slug, cover_base64, content FROM posts
-     WHERE cover_base64 LIKE ? OR content LIKE ?`
-  )
-    .bind(`%${urlPattern}%`, `%${urlPattern}%`)
-    .all();
-  for (const p of posts.results || []) {
-    bindings.push({
-      type: 'post',
-      id: p.id,
-      title: p.title,
-      slug: p.slug,
-      field: p.cover_base64 && p.cover_base64.includes(urlPattern) ? 'cover' : 'content',
-    });
-  }
-
-  // 用户头像
-  const users = await env.DB_USERS.prepare(
-    `SELECT id, username, avatar_base64 FROM users WHERE avatar_base64 LIKE ?`
-  )
-    .bind(`%${urlPattern}%`)
-    .all();
-  for (const u of users.results || []) {
-    bindings.push({ type: 'user', id: u.id, name: u.username });
-  }
-
-  // 友链头像
-  const friends = await env.DB_CONFIG.prepare(
-    `SELECT id, name, avatar FROM friends WHERE avatar LIKE ?`
-  )
-    .bind(`%${urlPattern}%`)
-    .all();
-  for (const f of friends.results || []) {
-    bindings.push({ type: 'friend', id: f.id, name: f.name });
-  }
-
-  // 站点设置中的图片引用（配置读取一次，避免多次查询）
+  const posts = await env.DB_POSTS.prepare('SELECT id, title, slug, cover_base64, content FROM posts WHERE cover_base64 LIKE ? OR content LIKE ?')
+    .bind('%' + pattern + '%', '%' + pattern + '%').all();
+  for (const p of posts.results || []) bindings.push({
+    type: 'post', id: p.id, title: p.title, slug: p.slug,
+    field: p.cover_base64 && p.cover_base64.includes(pattern) ? 'cover' : 'content',
+  });
+  const users = await env.DB_USERS.prepare('SELECT id, username FROM users WHERE avatar_base64 LIKE ?').bind('%' + pattern + '%').all();
+  for (const u of users.results || []) bindings.push({ type: 'user', id: u.id, name: u.username });
+  const friends = await env.DB_CONFIG.prepare('SELECT id, name FROM friends WHERE avatar LIKE ?').bind('%' + pattern + '%').all();
+  for (const f of friends.results || []) bindings.push({ type: 'friend', id: f.id, name: f.name });
   try {
     const site = (await getSetting(env, 'site')) || {};
     const hero = (await getSetting(env, 'hero')) || {};
     const about = (await getSetting(env, 'about')) || {};
-
-    const check = (key, value) => {
-      if (typeof value === 'string' && value.includes(urlPattern)) {
-        bindings.push({ type: 'site', key });
-      }
-    };
-    check('site.logo', site.logo);
-    check('site.favicon', site.favicon);
-    check('site.shareImage', site.shareImage);
-    check('hero.backgroundImage', hero.backgroundImage);
-    check('about.avatar', about.avatar);
-  } catch {
-    // 配置读取失败不影响绑定结果
-  }
-
+    const check = function (name, value) { if (typeof value === 'string' && value.includes(pattern)) bindings.push({ type: 'site', key: name }); };
+    check('site.logo', site.logo); check('site.favicon', site.favicon); check('site.shareImage', site.shareImage);
+    check('hero.backgroundImage', hero.backgroundImage); check('about.avatar', about.avatar);
+  } catch (e) {}
   return bindings;
 }
 
 async function listAdminMedia(request, env, user) {
   const url = new URL(request.url);
-  const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
-  const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10)));
-  const offset = (page - 1) * limit;
-
-  const media = await env.DB_MEDIA.prepare(
-    `SELECT id, name, mime_type, size, width, height, chunk_count, created_at
-     FROM media ORDER BY created_at DESC LIMIT ? OFFSET ?`
-  )
-    .bind(limit, offset)
-    .all();
-  const countRow = await env.DB_MEDIA.prepare('SELECT COUNT(*) as c FROM media').first();
-
-  return jsonResponse(0, { list: media.results || [], total: countRow.c, page, limit });
+  const page = Math.max(1, Number(url.searchParams.get('page') || 1));
+  const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit') || 10)));
+  const objects = await listAllMedia(getMediaBucket(env));
+  objects.sort(function (x, y) { return y.uploaded.getTime() - x.uploaded.getTime(); });
+  const start = (page - 1) * limit;
+  return jsonResponse(0, { list: objects.slice(start, start + limit).map(mediaRecord), total: objects.length, page: page, limit: limit });
 }
 
 async function getAdminMediaUsage(request, env, user) {
-  try {
-    const row = await env.DB_MEDIA.prepare(
-      'SELECT COALESCE(SUM(size), 0) as total, COUNT(*) as count FROM media'
-    ).first();
-    // 按实际观察比例 1.42 估算 D1 真实存储占用，只读 size 字段、省额度
-    const totalSize = Math.floor(Number(row.total) * 1.42);
-    return jsonResponse(0, { totalSize, count: row.count });
-  } catch (err) {
-    return jsonResponse(500, null, `统计媒体用量失败: ${err.message}`);
-  }
+  const objects = await listAllMedia(getMediaBucket(env));
+  return jsonResponse(0, { totalSize: objects.reduce(function (sum, item) { return sum + item.size; }, 0), count: objects.length });
 }
 
 async function getAdminMediaUsageDetail(request, env, user) {
-  try {
-    const rawRow = await env.DB_MEDIA.prepare(
-      'SELECT COALESCE(SUM(size), 0) as total FROM media'
-    ).first();
-    const mediaRow = await env.DB_MEDIA.prepare(
-      'SELECT COALESCE(SUM(LENGTH(base64_data)), 0) as total FROM media'
-    ).first();
-    const chunksRow = await env.DB_MEDIA.prepare(
-      'SELECT COALESCE(SUM(LENGTH(chunk_data)), 0) as total FROM media_chunks'
-    ).first();
-    const countRow = await env.DB_MEDIA.prepare('SELECT COUNT(*) as count FROM media').first();
-    const rawSize = Number(rawRow.total);
-    const base64Size = Number(mediaRow.total);
-    const chunkSize = Number(chunksRow.total);
-    const totalSize = base64Size + chunkSize;
-    return jsonResponse(0, {
-      rawSize,
-      base64Size,
-      chunkSize,
-      totalSize,
-      count: countRow.count,
-      ratio: rawSize > 0 ? Number((totalSize / rawSize).toFixed(2)) : 0,
-    });
-  } catch (err) {
-    return jsonResponse(500, null, `精确统计媒体用量失败: ${err.message}`);
-  }
+  const objects = await listAllMedia(getMediaBucket(env));
+  const size = objects.reduce(function (sum, item) { return sum + item.size; }, 0);
+  return jsonResponse(0, { rawSize: size, base64Size: size, chunkSize: 0, totalSize: size, count: objects.length, ratio: 1 });
 }
 
 async function getAdminMedia(request, env, user) {
-  const url = new URL(request.url);
-  const id = url.searchParams.get('id')
-    ? parseInt(url.searchParams.get('id'), 10)
-    : parseInt(request.url.split('/').pop(), 10);
-  if (!id) return jsonResponse(400, null, '媒体 ID 无效');
-
-  const row = await env.DB_MEDIA.prepare(
-    `SELECT id, name, mime_type, size, width, height, chunk_count, created_at
-     FROM media WHERE id = ?`
-  )
-    .bind(id)
-    .first();
-  if (!row) return jsonResponse(404, null, '媒体不存在', 404);
-
-  const bindings = await getMediaBindings(env, id);
-  return jsonResponse(0, { ...row, bindings });
+  const key = mediaKeyFromRequest(request, '/api/v1/admin/media/');
+  const object = await getMediaBucket(env).head(key);
+  if (!object) return jsonResponse(404, null, '媒体不存在', 404);
+  return jsonResponse(0, Object.assign({}, mediaRecord(object), { bindings: await getMediaBindings(env, key) }));
 }
 
 async function updateAdminMedia(request, env, user) {
-  const id = parseInt(request.url.split('/').pop(), 10);
-  if (!id) return jsonResponse(400, null, '媒体 ID 无效');
-
-  const row = await env.DB_MEDIA.prepare('SELECT id, name FROM media WHERE id = ?').bind(id).first();
-  if (!row) return jsonResponse(404, null, '媒体不存在', 404);
-
+  const key = mediaKeyFromRequest(request, '/api/v1/admin/media/');
+  const bucket = getMediaBucket(env);
+  const object = await bucket.get(key);
+  if (!object) return jsonResponse(404, null, '媒体不存在', 404);
   const body = await request.json();
-  const rawBase64 = String(body.base64 || '');
+  const raw = String(body.base64 || '');
   const mimeType = String(body.mimeType || 'image/jpeg');
-  const width = body.width ? parseInt(body.width, 10) : null;
-  const height = body.height ? parseInt(body.height, 10) : null;
-  const name = body.name ? String(body.name) : row.name;
-
-  if (!rawBase64) return jsonResponse(400, null, '图片数据为空');
-  if (!mimeType.startsWith('image/')) return jsonResponse(400, null, '仅支持图片');
-
-  // 兼容前端可能传入的完整 data URI scheme，统一提取纯 base64
-  const base64 = rawBase64.includes(',') ? rawBase64.split(',')[1] : rawBase64;
-  if (!base64) return jsonResponse(400, null, '图片数据为空');
-
-  const size = Math.floor(base64.length * 0.75);
-
-  // 清理旧分片
-  await env.DB_MEDIA.prepare('DELETE FROM media_chunks WHERE media_id = ?').bind(id).run();
-
-  if (base64.length <= MAX_MEDIA_CHUNK_SIZE) {
-    // 小文件直接存储完整 base64
-    await env.DB_MEDIA.prepare(
-      `UPDATE media SET name = ?, mime_type = ?, size = ?, base64_data = ?, width = ?, height = ?, chunk_count = 0, created_at = ?
-       WHERE id = ?`
-    )
-      .bind(name, mimeType, size, base64, width, height, now(), id)
-      .run();
-  } else {
-    // 大文件分片存储，避免超过 D1 单条语句限制
-    const chunkCount = Math.ceil(base64.length / MAX_MEDIA_CHUNK_SIZE);
-    await env.DB_MEDIA.prepare(
-      `UPDATE media SET name = ?, mime_type = ?, size = ?, base64_data = ?, width = ?, height = ?, chunk_count = ?, created_at = ?
-       WHERE id = ?`
-    )
-      .bind(name, mimeType, size, '', width, height, chunkCount, now(), id)
-      .run();
-
-    for (let i = 0; i < chunkCount; i++) {
-      const chunkData = base64.slice(i * MAX_MEDIA_CHUNK_SIZE, (i + 1) * MAX_MEDIA_CHUNK_SIZE);
-      await env.DB_MEDIA.prepare(
-        'INSERT INTO media_chunks (media_id, chunk_index, chunk_data, created_at) VALUES (?, ?, ?, ?)'
-      )
-        .bind(id, i, chunkData, now())
-        .run();
-    }
-  }
-
-  // 清理 Cloudflare 缓存中的旧图片
-  try {
-    const publicUrl = new URL(`/api/v1/media/${id}`, request.url);
-    await caches.default.delete(publicUrl);
-  } catch {
-    // 缓存清理失败不影响更新结果
-  }
-
-  return jsonResponse(0, { id, url: `/api/v1/media/${id}`, size }, '替换成功');
+  const base64 = raw.includes(',') ? raw.split(',')[1] : raw;
+  if (!base64 || !mimeType.startsWith('image/')) return jsonResponse(400, null, '图片数据无效');
+  const bytes = decodeMediaBase64(base64);
+  if (bytes.byteLength > MAX_MEDIA_SIZE) return jsonResponse(413, null, '图片不能超过 20MB');
+  const old = object.customMetadata || {};
+  const name = safeMediaName(body.name || old.name || key.split('/').pop());
+  await bucket.put(key, bytes, {
+    httpMetadata: { contentType: mimeType, cacheControl: 'public, max-age=31536000, immutable' },
+    customMetadata: Object.assign({}, old, {
+      name: name, mimeType: mimeType,
+      width: body.width ? String(body.width) : old.width || '',
+      height: body.height ? String(body.height) : old.height || '',
+    }),
+  });
+  try { await caches.default.delete(new URL(mediaUrl(key), request.url)); } catch (e) {}
+  return jsonResponse(0, { id: key, url: mediaUrl(key), size: bytes.byteLength }, '替换成功');
 }
 
 async function listDatabases(request, env, user) {
@@ -2282,7 +2142,7 @@ async function listDatabases(request, env, user) {
   if (env.DB_USERS) bindings.push({ binding: 'DB_USERS', name: 'myblog-users' });
   if (env.DB_POSTS) bindings.push({ binding: 'DB_POSTS', name: 'myblog-posts' });
   if (env.DB_CONFIG) bindings.push({ binding: 'DB_CONFIG', name: 'myblog-config' });
-  if (env.DB_MEDIA) bindings.push({ binding: 'DB_MEDIA', name: 'myblog-media' });
+  if (env.MEDIA_BUCKET) bindings.push({ binding: 'MEDIA_BUCKET', name: 'xinblogmedia', type: 'R2' });
 
   // 获取各库表行数作为容量参考
   const stats = {};
@@ -2304,7 +2164,7 @@ async function listDatabases(request, env, user) {
     stats.settings = -1;
   }
   try {
-    stats.media = (await env.DB_MEDIA.prepare('SELECT COUNT(*) as c FROM media').first()).c;
+    stats.media = (await listAllMedia(getMediaBucket(env))).length;
   } catch {
     stats.media = -1;
   }
@@ -7752,7 +7612,7 @@ function checkEnv(env) {
   if (!env.DB_USERS || typeof env.DB_USERS.prepare !== 'function') missing.push('DB_USERS binding');
   if (!env.DB_POSTS || typeof env.DB_POSTS.prepare !== 'function') missing.push('DB_POSTS binding');
   if (!env.DB_CONFIG || typeof env.DB_CONFIG.prepare !== 'function') missing.push('DB_CONFIG binding');
-  if (!env.DB_MEDIA || typeof env.DB_MEDIA.prepare !== 'function') missing.push('DB_MEDIA binding');
+  if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.put !== 'function') missing.push('MEDIA_BUCKET R2 binding');
   return missing;
 }
 
@@ -7899,9 +7759,9 @@ export default {
       if (method === 'GET' && path.startsWith('/api/v1/posts/')) return await getPost(env, path);
       if (method === 'GET' && path === '/api/v1/tags') return await listTags(env);
       if (method === 'GET' && path.startsWith('/api/v1/media/')) {
-        const mediaId = parseInt(path.replace('/api/v1/media/', ''), 10);
-        if (!mediaId) return jsonResponse(400, null, '媒体 ID 无效');
-        return await getMedia(env, mediaId, request, ctx);
+        const mediaKey = mediaKeyFromRequest(request, '/api/v1/media/');
+        if (!mediaKey || mediaKey.startsWith('_uploads/')) return jsonResponse(400, null, '媒体路径无效');
+        return await getMedia(env, mediaKey, request, ctx);
       }
       if (method === 'GET' && path.endsWith('/posts') && path.startsWith('/api/v1/tags/')) {
         return await listPostsByTag(env, path);
@@ -8011,13 +7871,13 @@ export default {
       if (method === 'GET' && path === '/api/v1/admin/media') return await requireAdmin(request, env, listAdminMedia);
       if (method === 'GET' && path === '/api/v1/admin/media/usage') return await requireAdmin(request, env, getAdminMediaUsage);
       if (method === 'GET' && path === '/api/v1/admin/media/usage/detail') return await requireAdmin(request, env, getAdminMediaUsageDetail);
-      if (method === 'GET' && path.match(/^\/api\/v1\/admin\/media\/\d+$/)) return await requireAdmin(request, env, getAdminMedia);
-      if (method === 'PATCH' && path.match(/^\/api\/v1\/admin\/media\/\d+$/)) return await requireAdmin(request, env, updateAdminMedia);
+      if (method === 'GET' && path.startsWith('/api/v1/admin/media/') && !['usage', 'usage/detail'].includes(path.slice('/api/v1/admin/media/'.length))) return await requireAdmin(request, env, getAdminMedia);
+      if (method === 'PATCH' && path.startsWith('/api/v1/admin/media/')) return await requireAdmin(request, env, updateAdminMedia);
       if (method === 'POST' && path === '/api/v1/admin/media/upload') return await requireAdmin(request, env, uploadMedia);
       if (method === 'POST' && path === '/api/v1/admin/media/init') return await requireAdmin(request, env, initMediaUpload);
       if (method === 'POST' && path.startsWith('/api/v1/admin/media/chunk/')) return await requireAdmin(request, env, uploadMediaChunk);
       if (method === 'POST' && path.startsWith('/api/v1/admin/media/finalize/')) return await requireAdmin(request, env, finalizeMediaUpload);
-      if (method === 'DELETE' && path.match(/^\/api\/v1\/admin\/media\/\d+$/)) return await requireSuperAdmin(request, env, deleteMedia);
+      if (method === 'DELETE' && path.startsWith('/api/v1/admin/media/')) return await requireSuperAdmin(request, env, deleteMedia);
 
       // 系统/数据库管理接口（仅站主）
       if (method === 'GET' && path === '/api/v1/admin/system/databases') return await requireSuperAdmin(request, env, listDatabases);
@@ -8118,7 +7978,7 @@ export default {
         return jsonResponse(
           500,
           { _debug: getBindingDebugInfo(env, err) },
-          'D1 数据库绑定异常，请检查 DB_CONFIG/DB_USERS/DB_POSTS/DB_MEDIA 是否已在 Cloudflare Dashboard 中正确绑定并重新部署。',
+          'D1 数据库绑定异常，请检查 DB_CONFIG/DB_USERS/DB_POSTS/MEDIA_BUCKET 是否已在 Cloudflare Dashboard 中正确绑定并重新部署。',
           500
         );
       }
