@@ -1612,10 +1612,9 @@ async function importExternalImage(request, env, user) {
   try { target = new URL(String(body.url || '')); } catch { return jsonResponse(400, null, '图片地址无效'); }
   const blockedHost = (host) => {
     const h = host.toLowerCase().replace(/^\[|\]$/g, '');
-    return !h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') ||
-      h === 'metadata.google.internal' || h === 'metadata' ||
-      /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) ||
-      h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:');
+    const ipLiteral = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(h) || h.includes(':');
+    return !h || ipLiteral || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') ||
+      h === 'metadata.google.internal' || h === 'metadata';
   };
   if (!['http:', 'https:'].includes(target.protocol) || blockedHost(target.hostname)) return jsonResponse(400, null, '不允许访问该图片地址');
   let response;
