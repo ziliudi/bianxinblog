@@ -38,7 +38,14 @@ function parseBloggerXml(xml: string): BackupPost[] {
   const posts: BackupPost[] = [];
   for (const entry of entries) {
     const categories = Array.from(entry.getElementsByTagName('category'));
-    const isPost = categories.some((node) => (node.getAttribute('term') || '').includes('#post'));
+    // Blogger Takeout 2018 uses blogger:type="POST" instead of the
+    // older Blogger category term ending in "#post".
+    const bloggerType = entry.getAttributeNS('http://schemas.google.com/blogger/2018', 'type')
+      || Array.from(entry.attributes).find((attribute) =>
+        attribute.localName === 'type' && attribute.namespaceURI?.includes('blogger')
+      )?.value;
+    const isPost = bloggerType?.toUpperCase() === 'POST'
+      || categories.some((node) => (node.getAttribute('term') || '').includes('#post'));
     if (!isPost) continue;
     const title = entry.getElementsByTagName('title')[0]?.textContent?.trim() || '';
     const contentNode = entry.getElementsByTagName('content')[0];
@@ -205,7 +212,7 @@ export function AdvancedSettings() {
       setBackupProgress('正在读取备份文件…');
       const raw = await file.text();
       let posts: BackupPost[];
-      if (file.name.toLowerCase().endsWith('.xml') || raw.trimStart().startsWith('<?xml') || raw.includes('<feed')) {
+      if (/\.(xml|atom)$/i.test(file.name) || raw.trimStart().startsWith('<?xml') || raw.includes('<feed')) {
         posts = parseBloggerXml(raw);
       } else {
         const parsed = JSON.parse(raw) as BackupPayload;
@@ -306,11 +313,11 @@ export function AdvancedSettings() {
       <Divider sx={{ my: 3 }} />
       <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>博文导入</Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-        支持 Google Blogger / Blogspot 导出的 XML（Atom）文件，以及 XinBlog JSON 备份。导入时会尝试将正文外链图片下载到 R2，并替换为本站图片地址；下载失败的图片保留原链接。相同文章 slug 会跳过，不覆盖现有文章。
+        支持 Google Blogger / Blogspot 导出的 Atom 文件（.atom、.xml），包括 Google Takeout 格式，以及 XinBlog JSON 备份。导入时会尝试将正文外链图片下载到 R2，并替换为本站图片地址；下载失败的图片保留原链接。相同文章 slug 会跳过，不覆盖现有文章。
       </Typography>
       <Button variant="outlined" component="label" disabled={backupBusy}>
         选择备份文件
-        <input ref={fileInputRef} hidden type="file" accept=".xml,.json,application/xml,application/json" onChange={(event) => handleImport(event.target.files?.[0])} />
+        <input ref={fileInputRef} hidden type="file" accept=".atom,.xml,.json,application/atom+xml,application/xml,application/json" onChange={(event) => handleImport(event.target.files?.[0])} />
       </Button>
       {backupBusy && <Box sx={{ mt: 2 }}><LinearProgress /><Typography variant="caption" color="text.secondary">{backupProgress || '处理中…'}</Typography></Box>}
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
