@@ -125,7 +125,7 @@ export async function deleteAdminPost(id: number): Promise<{ msg?: string }> {
 // ---------- 媒体管理 ----------
 
 export interface AdminMedia {
-  id: number;
+  id: string
   name: string;
   mime_type: string;
   size: number;
@@ -163,8 +163,8 @@ export async function fetchAdminMedia(page = 1, limit = 10): Promise<PagedResult
   return res.data;
 }
 
-export async function fetchAdminMediaDetail(id: number): Promise<AdminMediaDetail | null> {
-  const res = await apiGet<AdminMediaDetail>(`/api/v1/admin/media/${id}`);
+export async function fetchAdminMediaDetail(id: string): Promise<AdminMediaDetail | null> {
+  const res = await apiGet<AdminMediaDetail>(`/api/v1/admin/media/${encodeURIComponent(id)}`);
   if (res.code !== 0 || !res.data) return null;
   return res.data;
 }
@@ -196,10 +196,10 @@ export async function fetchAdminMediaUsageDetail(): Promise<AdminMediaUsageDetai
 }
 
 export async function updateAdminMedia(
-  id: number,
+  id: string,
   input: AdminMediaUpdateInput
-): Promise<{ msg?: string; data?: { id: number; url: string; size: number } }> {
-  const res = await apiPatch<{ id: number; url: string; size: number }>(`/api/v1/admin/media/${id}`, input);
+): Promise<{ msg?: string; data?: { id: string url: string; size: number } }> {
+  const res = await apiPatch<{ id: string url: string; size: number }>(`/api/v1/admin/media/${encodeURIComponent(id)}`, input);
   if (res.code !== 0) return { msg: res.msg };
   return { data: res.data };
 }
