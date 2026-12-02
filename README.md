@@ -56,7 +56,7 @@ XinBlog 是一个基于 Cloudflare 平台构建的开源个人博客系统，提
 
 部署工具源码：[ziliudi/bianxindeploy](https://github.com/ziliudi/bianxindeploy)。
 
-工具默认使用本仓库 `https://github.com/ziliudi/bianxinblog作为博客源码；如果你使用了魔改版，也可以在工具中选择“使用魔改版仓库”，填写自己的 GitHub 仓库地址。工具会根据所选仓库下载数据库初始化 SQL，并将该仓库配置为 Cloudflare Pages 的 Git 源码。
+工具默认使用本仓库 `https://github.com/ziliudi/bianxinblog` 作为博客源码；如果你使用了魔改版，也可以在工具中选择“使用魔改版仓库”，填写自己的 GitHub 仓库地址。工具会根据所选仓库下载数据库初始化 SQL，并将该仓库配置为 Cloudflare Pages 的 Git 源码。
 
 ### 使用在线工具部署
 
