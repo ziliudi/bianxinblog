@@ -317,7 +317,7 @@ export function AdvancedSettings() {
       </Typography>
       <Button variant="outlined" component="label" disabled={backupBusy}>
         选择备份文件
-        <input ref={fileInputRef} hidden type="file" onChange={(event) => handleImport(event.target.files?.[0])} />
+        <input ref={fileInputRef} hidden type="file" accept="*/*" onChange={(event) => handleImport(event.target.files?.[0])} />
       </Button>
       {backupBusy && <Box sx={{ mt: 2 }}><LinearProgress /><Typography variant="caption" color="text.secondary">{backupProgress || '处理中…'}</Typography></Box>}
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>
