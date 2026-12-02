@@ -536,9 +536,16 @@ export const useSiteStore = create<SiteState>((set, get) => ({
         applySiteMeta(merged);
         setCachedSiteConfig(merged);
         set({ config: merged, loaded: true });
+      } else {
+        // apiGet 会把网络错误和非 2xx 响应转换为 code 非 0 的结果，不会进入 catch。
+        // 首次访问没有缓存时必须回退到默认配置，确保站点状态完成初始化。
+        applySiteMeta(defaultConfig);
+        set({ config: defaultConfig, loaded: true });
       }
     } catch {
-      set({ loaded: true });
+      // 兼容 apiGet 或运行环境抛出异常的情况。
+      applySiteMeta(defaultConfig);
+      set({ config: defaultConfig, loaded: true });
     }
   },
 
