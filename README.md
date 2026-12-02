@@ -79,7 +79,7 @@
 
 - **完全不需要碰代码**：全程无需写一行命令，无需打开编辑器，更无需了解任何技术细节。
 - **没有任何技术门槛**：注册一个 Cloudflare 账号，点几下，剩下的全部交给工具自动完成。
-- **自动完成所有步骤**：前端构建、数据库创建与绑定、AI 配置、环境变量等，全部自动搞定。
+- **自动完成所有步骤**：前端构建、D1 数据库创建与绑定、R2 媒体桶创建与绑定、AI 配置、环境变量等，全部自动搞定。
 - **部署即可体验全功能**：上线后无需任何额外配置，文章、评论、AI、主题等所有功能开箱即用。
 
 打开 👉 [**一键部署工具**](https://deploy.xiaoxinhub.com/) 即可开始。
@@ -96,7 +96,7 @@
 
 - **前端**：React 19 + Vite 构建的单页应用，托管于 Cloudflare Pages 静态托管。
 - **后端**：Cloudflare Pages Functions 提供全部 API 能力。
-- **数据库**：Cloudflare D1（SQLite 边缘数据库），按用户、文章、配置分库存储；图片等媒体文件统一存放于 Cloudflare R2（xinblogmedia）。
+- **数据库**：Cloudflare D1（SQLite 边缘数据库），按用户、文章、配置分库存储；图片等媒体文件统一存放于 Cloudflare R2（`xinblogmedia`），Worker 绑定名为 `MEDIA_BUCKET`。
 - **AI 能力**：Cloudflare Workers AI 模型推理，同时支持自定义模型。
 
 ***
