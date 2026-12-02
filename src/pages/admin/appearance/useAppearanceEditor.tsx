@@ -550,7 +550,13 @@ export function useAppearanceEditor() {
         enqueueSnackbar(`${label}压缩后仍超过限制`, { variant: 'error' });
         return;
       }
-      const media = await uploadMedia(file.name, base64);
+      const lowerLabel = label.toLowerCase();
+      const folder = /logo|favicon|图标|站点图标/.test(label) || /logo|favicon/.test(lowerLabel)
+        ? 'site-icons'
+        : /背景|background/i.test(label)
+          ? 'backgrounds'
+          : 'post-images';
+      const media = await uploadMedia(file.name, base64, { folder });
       setter(media.url);
       enqueueSnackbar(`${label}上传成功`, { variant: 'success' });
     } catch (err) {
