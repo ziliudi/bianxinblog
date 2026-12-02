@@ -131,7 +131,7 @@ export function AdminPosts() {
   const [tags, setTags] = useState<AdminTag[]>(tagsCache.data?.list || []);
   const [loading, setLoading] = useState(!(postsCache.hit && tagsCache.hit));
   const [view, setView] = useState<'list' | 'editor'>('list');
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [total, setTotal] = useState(postsCache.data?.total || 0);
@@ -364,7 +364,7 @@ export function AdminPosts() {
         setCoverLoading(false);
         return;
       }
-      const media = await uploadMedia(file.name, base64);
+      const media = await uploadMedia(file.name, base64, { folder: 'post-images' });
       setForm((prev) => ({ ...prev, coverBase64: media.url }));
       setPendingMediaIds((prev) => [...prev, media.id]);
       setFormError('');
