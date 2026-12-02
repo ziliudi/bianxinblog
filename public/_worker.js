@@ -1897,6 +1897,15 @@ function getMediaBucket(env) {
   return env.MEDIA_BUCKET;
 }
 
+async function ensureMediaFolders(bucket) {
+  for (const folder of MEDIA_FOLDERS) {
+    const key = folder + '/.keep';
+    if (!await bucket.head(key)) {
+      await bucket.put(key, '', { customMetadata: { system: 'folder-marker' } });
+    }
+  }
+}
+
 function normalizeMediaFolder(folder) {
   return MEDIA_FOLDERS.has(String(folder || '')) ? String(folder) : 'post-images';
 }
@@ -1936,11 +1945,12 @@ function mediaRecord(object) {
 }
 
 async function listAllMedia(bucket) {
+  await ensureMediaFolders(bucket);
   const all = [];
   let cursor;
   do {
     const page = await bucket.list({ cursor: cursor, limit: 1000 });
-    all.push.apply(all, page.objects.filter(function (item) { return !item.key.startsWith('_uploads/'); }));
+    all.push.apply(all, page.objects.filter(function (item) { return !item.key.startsWith('_uploads/') && !item.key.endsWith('/.keep'); }));
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return all;
@@ -1948,6 +1958,7 @@ async function listAllMedia(bucket) {
 
 async function uploadMedia(request, env, user) {
   const bucket = getMediaBucket(env);
+  await ensureMediaFolders(bucket);
   const body = await request.json();
   const base64 = String(body.base64 || '');
   const mimeType = String(body.mimeType || 'image/jpeg');
@@ -1971,6 +1982,7 @@ async function uploadMedia(request, env, user) {
 
 async function initMediaUpload(request, env, user) {
   const bucket = getMediaBucket(env);
+  await ensureMediaFolders(bucket);
   const body = await request.json();
   const size = Number(body.size || 0);
   const chunkCount = Number(body.chunkCount || 0);
