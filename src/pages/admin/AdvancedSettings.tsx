@@ -29,6 +29,8 @@ interface BackupPayload {
   postTags?: Array<{ post_id: number; tag_id: number }>;
 }
 
+const importedImageCache = new Map<string, string>();
+
 function parseBloggerXml(xml: string): BackupPost[] {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('XML 文件格式错误，无法解析');
@@ -95,9 +97,17 @@ async function localizeExternalImages(post: BackupPost): Promise<BackupPost> {
   }
   const replacements = new Map<string, string>();
   for (const url of urls) {
+    const cached = importedImageCache.get(url);
+    if (cached) {
+      replacements.set(url, cached);
+      continue;
+    }
     try {
       const result = await apiPost<{ url: string }>('/api/v1/admin/posts/import-image', { url });
-      if (result.code === 0 && result.data?.url) replacements.set(url, result.data.url);
+      if (result.code === 0 && result.data?.url) {
+        replacements.set(url, result.data.url);
+        importedImageCache.set(url, result.data.url);
+      }
     } catch {
       // 下载失败时保留原始链接，避免丢失文章图片。
     }
