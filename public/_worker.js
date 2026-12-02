@@ -709,12 +709,6 @@ function buildAuthHeaders(requestHeaders, identity) {
 }
 
 // 构造指向聊天 DO 的"内部"媒体/数据子路径 URL（/api/room/<key><subPath>）。
-// 聊天 Worker 无公网端口，只能经 Pages 的 env.CHAT Service Binding 内部调用。
-function buildChatSubUrl(roomKey, subPath) {
-  const u = new URL('https://internal');
-  u.pathname = `/api/room/${roomKey}${subPath.charAt(0) === '/' ? subPath : '/' + subPath}`;
-  return u;
-}
 
 async function requireAuth(request, env, handler) {
   const user = await getCurrentUser(request, env);
@@ -4128,346 +4122,6 @@ async function updateMessageWallSettings(request, env, user) {
   return jsonResponse(0, data, '保存成功');
 }
 
-// ---------- 聊天室设置 ----------
-const PUBLIC_CHAT_ROOM_KEY = 'public';
-const PUBLIC_CHAT_ROOM_NAME = '公共聊天房';
-const ALL_USERS_CHAT_ROOM_KEY = 'members';
-const ALL_USERS_CHAT_ROOM_NAME = '全体聊天房';
-
-const defaultChatSettings = {
-  enabled: false, // 功能总开关：控制主页侧边栏是否显示聊天室入口
-  publicRoomEnabled: true, // 公共聊天房开关：控制无需鉴权可进的公共房是否开放
-  allUsersRoomEnabled: true, // 全体聊天房开关：控制仅登录用户可进的全员房是否开放
-};
-
-async function getChatSettings(request, env, user) {
-  try {
-    const data = (await getSetting(env, 'chat')) || {};
-    return jsonResponseWithCache(
-      0,
-      { ...defaultChatSettings, ...data },
-      'ok',
-      200,
-      'public, max-age=60'
-    );
-  } catch (err) {
-    if (isBindingError(err)) {
-      return jsonResponse(0, { ...defaultChatSettings, _debug: getBindingDebugInfo(env, err) }, 'ok');
-    }
-    throw err;
-  }
-}
-
-async function updateChatSettings(request, env, user) {
-  const body = await request.json();
-  const data = {
-    enabled: body.enabled === true,
-    publicRoomEnabled: body.publicRoomEnabled !== false,
-    allUsersRoomEnabled: body.allUsersRoomEnabled !== false,
-  };
-  await setSetting(env, 'chat', data);
-  return jsonResponse(0, data, '保存成功');
-}
-
-// ---------- 自定义聊天房间（后台创建、按成员授权、可设封面/人数上限） ----------
-
-// 惰性建表缓存：同一 DB 实例只建一次表，避免每次请求重复 DDL
-const ensuredRoomTables = new WeakSet();
-
-async function ensureChatRoomTables(env) {
-  const db = getConfigDb(env);
-  if (ensuredRoomTables.has(db)) return db;
-  await db.batch([
-    db.prepare(
-      `CREATE TABLE IF NOT EXISTS chat_rooms (
-        room_key   TEXT PRIMARY KEY,
-        name       TEXT NOT NULL,
-        description TEXT NOT NULL DEFAULT '',
-        cover      TEXT NOT NULL DEFAULT '',
-        max_users  INTEGER NOT NULL DEFAULT 0,
-        enabled    INTEGER NOT NULL DEFAULT 1,
-        created_by INTEGER,
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )`
-    ),
-    db.prepare(
-      `CREATE TABLE IF NOT EXISTS chat_room_members (
-        room_key  TEXT NOT NULL,
-        user_id   INTEGER NOT NULL,
-        username  TEXT NOT NULL DEFAULT '',
-        added_at  TEXT NOT NULL,
-        PRIMARY KEY (room_key, user_id)
-      )`
-    ),
-  ]);
-  ensuredRoomTables.add(db);
-  return db;
-}
-
-// 生成不与他人冲突的自定义房间 key（与内置 public/members 区分）
-function randomRoomKey() {
-  const bytes = new Uint8Array(5);
-  crypto.getRandomValues(bytes);
-  return 'c_' + Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-// 当前登录用户可见（自己是成员且已启用）的自定义房间；未登录返回空
-async function listMyChatRooms(request, env, user) {
-  if (!user) return jsonResponse(0, { list: [] }, 'ok');
-  await ensureChatRoomTables(env);
-  const db = getConfigDb(env);
-  const rows = await db.prepare(
-    `SELECT r.room_key, r.name, r.description, r.cover, r.max_users, r.enabled,
-            (SELECT COUNT(*) FROM chat_room_members m WHERE m.room_key = r.room_key) AS member_count
-     FROM chat_rooms r
-     JOIN chat_room_members cm ON cm.room_key = r.room_key
-     WHERE r.enabled = 1 AND cm.user_id = ?
-     ORDER BY r.created_at DESC`
-  ).bind(user.id).all();
-  return jsonResponse(0, { list: rows.results || [] }, 'ok');
-}
-
-// 管理端：分页列出自定义房间
-async function listAdminChatRooms(request, env, user) {
-  await ensureChatRoomTables(env);
-  const db = getConfigDb(env);
-  const url = new URL(request.url);
-  const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
-  const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10)));
-  const offset = (page - 1) * limit;
-  const rows = await db.prepare(
-    `SELECT r.room_key, r.name, r.description, r.cover, r.max_users, r.enabled, r.created_at, r.updated_at,
-            (SELECT COUNT(*) FROM chat_room_members m WHERE m.room_key = r.room_key) AS member_count
-     FROM chat_rooms r
-     ORDER BY r.created_at DESC
-     LIMIT ? OFFSET ?`
-  ).bind(limit, offset).all();
-  const countRow = await db.prepare('SELECT COUNT(*) as c FROM chat_rooms').first();
-  return jsonResponse(0, { list: rows.results || [], total: countRow.c, page, limit });
-}
-
-// 成员选择器：按用户名模糊搜索已启用用户，分页
-async function searchRoomUsers(request, env, user) {
-  const url = new URL(request.url);
-  const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
-  const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10)));
-  const offset = (page - 1) * limit;
-  const keyword = (url.searchParams.get('keyword') || '').trim();
-
-  let list, countRow;
-  if (keyword) {
-    const like = `%${keyword}%`;
-    list = await env.DB_USERS.prepare(
-      'SELECT id, username FROM users WHERE status = 1 AND username LIKE ? ORDER BY id ASC LIMIT ? OFFSET ?'
-    ).bind(like, limit, offset).all();
-    countRow = await env.DB_USERS.prepare(
-      'SELECT COUNT(*) as c FROM users WHERE status = 1 AND username LIKE ?'
-    ).bind(like).first();
-  } else {
-    list = await env.DB_USERS.prepare(
-      'SELECT id, username FROM users WHERE status = 1 ORDER BY id ASC LIMIT ? OFFSET ?'
-    ).bind(limit, offset).all();
-    countRow = await env.DB_USERS.prepare('SELECT COUNT(*) as c FROM users WHERE status = 1').first();
-  }
-  return jsonResponse(0, { list: list.results || [], total: countRow.c, page, limit });
-}
-
-// 管理端：读取某房间成员（编辑回显）。房间 key 走 query ?key=，兼容原路径形式
-async function getAdminChatRoomMembers(request, env, user) {
-  const url = new URL(request.url);
-  const parts = request.url.split('/');
-  const key = url.searchParams.get('key')
-    ? decodeURIComponent(url.searchParams.get('key'))
-    : decodeURIComponent(parts[parts.length - 2]);
-  await ensureChatRoomTables(env);
-  const db = getConfigDb(env);
-  const rows = await db.prepare(
-    'SELECT user_id AS id, username FROM chat_room_members WHERE room_key = ? ORDER BY added_at ASC'
-  ).bind(key).all();
-  return jsonResponse(0, { list: rows.results || [] }, 'ok');
-}
-
-// 连接用：按房间 key 读取启用中的自定义房间，并校验指定用户是否为成员；通过则返回房间，否则返回 null
-async function getRoomForConnect(roomKey, userId, env) {
-  await ensureChatRoomTables(env);
-  const db = getConfigDb(env);
-  const room = await db.prepare('SELECT room_key, name, max_users FROM chat_rooms WHERE room_key = ? AND enabled = 1')
-    .bind(roomKey).first();
-  if (!room) return null;
-  const member = await db.prepare('SELECT 1 AS ok FROM chat_room_members WHERE room_key = ? AND user_id = ?')
-    .bind(roomKey, userId).first();
-  if (!member) return null;
-  return { room_key: room.room_key, name: room.name, max_users: room.max_users || 0 };
-}
-
-// 管理端：聊天 DO 概览（各房间的消息数/图片数/图片字节数）。
-// 枚举固定房（公共房 + 全体房）+ 配置库中的自定义房，逐个调用聊天 DO /stats。
-async function adminChatDoOverview(request, env, user) {
-  if (!env.CHAT) return jsonResponse(500, null, '聊天服务未绑定（env.CHAT）', 500);
-  const keys = [PUBLIC_CHAT_ROOM_KEY, ALL_USERS_CHAT_ROOM_KEY];
-  try {
-    await ensureChatRoomTables(env);
-    const db = getConfigDb(env);
-    const rows = await db.prepare('SELECT room_key, name FROM chat_rooms WHERE enabled = 1').all();
-    (rows.results || []).forEach((r) => keys.push(String(r.room_key)));
-  } catch (e) { /* 配置库异常时仍返回固定房 */ }
-  const rooms = [];
-  for (const key of keys) {
-    try {
-      const upstream = await env.CHAT.fetch(buildChatSubUrl(key, '/stats'));
-      const j = await upstream.json();
-      rooms.push({ roomKey: key, ...j });
-    } catch (e) {
-      rooms.push({ roomKey: key, error: true });
-    }
-  }
-  return jsonResponse(0, { rooms }, 'ok');
-}
-
-// 管理端：列出某房间 DO 里已存的聊天图片元信息
-async function adminListChatMedia(request, env, user) {
-  const parts = request.url.split('/');
-  const roomKey = decodeURIComponent(parts[parts.length - 1]);
-  if (!env.CHAT) return jsonResponse(500, null, '聊天服务未绑定（env.CHAT）', 500);
-  const upstream = await env.CHAT.fetch(buildChatSubUrl(roomKey, '/media'));
-  const j = await upstream.json().catch(() => ({}));
-  return jsonResponse(0, { items: j.items || [] }, 'ok');
-}
-
-// 管理端：删除某房间 DO 里的单张聊天图片
-async function adminDeleteChatMedia(request, env, user) {
-  const parts = request.url.split('/');
-  const id = decodeURIComponent(parts[parts.length - 1]);
-  const roomKey = decodeURIComponent(parts[parts.length - 2]);
-  if (!env.CHAT) return jsonResponse(500, null, '聊天服务未绑定（env.CHAT）', 500);
-  const upstream = await env.CHAT.fetch(buildChatSubUrl(roomKey, '/media/' + id), { method: 'DELETE' });
-  const text = await upstream.text();
-  return new Response(text, { status: upstream.status, headers: { 'content-type': 'application/json' } });
-}
-
-// 创建自定义房间：建房间 + 写入成员（自动把创建者加入，保证管理员能进入）
-async function createChatRoom(request, env, user) {
-  const body = await request.json();
-  const name = String(body.name || '').trim();
-  if (!name) return jsonResponse(400, null, '房间名称不能为空');
-  if (name.length > 24) return jsonResponse(400, null, '房间名称过长（最多 24 字）');
-  const description = String(body.description || '').trim().slice(0, 200);
-  const cover = String(body.cover || '').trim().slice(0, 300);
-  const maxUsers = Math.max(0, Math.min(500, Number(body.max_users) || 0));
-  const memberIds = Array.isArray(body.members)
-    ? [...new Set((body.members || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))]
-    : [];
-
-  await ensureChatRoomTables(env);
-  const db = getConfigDb(env);
-  const ids = memberIds.includes(user.id) ? memberIds : [user.id, ...memberIds];
-  const names = await env.DB_USERS.prepare(
-    `SELECT id, username FROM users WHERE id IN (${ids.map(() => '?').join(',')})`
-  ).bind(...ids).all();
-  const nameMap = new Map((names.results || []).map((r) => [r.id, r.username]));
-
-  const roomKey = randomRoomKey();
-  const nowTs = now();
-  const stmts = [
-    db.prepare(
-      'INSERT INTO chat_rooms (room_key, name, description, cover, max_users, enabled, created_by, created_at, updated_at) VALUES (?,?,?,?,?,1,?,?,?)'
-    ).bind(roomKey, name, description, cover, maxUsers, user.id, nowTs, nowTs),
-  ];
-  ids.forEach((uid) =>
-    stmts.push(
-      db.prepare(
-        'INSERT OR IGNORE INTO chat_room_members (room_key, user_id, username, added_at) VALUES (?,?,?,?)'
-      ).bind(roomKey, uid, nameMap.get(uid) || '', nowTs)
-    )
-  );
-  await db.batch(stmts);
-  return jsonResponse(0, { room_key: roomKey }, '创建成功');
-}
-
-// 编辑房间：更新字段，可选整体替换成员
-async function updateChatRoom(request, env, user) {
-  const key = decodeURIComponent(request.url.split('/').pop());
-  const body = await request.json();
-
-  await ensureChatRoomTables(env);
-  const db = getConfigDb(env);
-  const exist = await db.prepare('SELECT room_key FROM chat_rooms WHERE room_key = ?').bind(key).first();
-  if (!exist) return jsonResponse(404, null, '房间不存在', 404);
-
-  const sets = ['updated_at = ?'];
-  const params = [now()];
-  if (body.name !== undefined) {
-    const name = String(body.name).trim();
-    if (!name) return jsonResponse(400, null, '房间名称不能为空');
-    if (name.length > 24) return jsonResponse(400, null, '房间名称过长（最多 24 字）');
-    sets.push('name = ?');
-    params.push(name);
-  }
-  if (body.description !== undefined) {
-    sets.push('description = ?');
-    params.push(String(body.description || '').slice(0, 200));
-  }
-  if (body.cover !== undefined) {
-    sets.push('cover = ?');
-    params.push(String(body.cover || '').slice(0, 300));
-  }
-  if (body.max_users !== undefined) {
-    sets.push('max_users = ?');
-    params.push(Math.max(0, Math.min(500, Number(body.max_users) || 0)));
-  }
-  if (body.enabled !== undefined) {
-    sets.push('enabled = ?');
-    params.push(body.enabled ? 1 : 0);
-  }
-  const stmts = [db.prepare(`UPDATE chat_rooms SET ${sets.join(', ')} WHERE room_key = ?`).bind(...params, key)];
-
-  if (Array.isArray(body.members)) {
-    const memberIds = [...new Set((body.members || []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
-    const ids = memberIds.includes(user.id) ? memberIds : [user.id, ...memberIds];
-    const names = await env.DB_USERS.prepare(
-      `SELECT id, username FROM users WHERE id IN (${ids.map(() => '?').join(',')})`
-    ).bind(...ids).all();
-    const nameMap = new Map((names.results || []).map((r) => [r.id, r.username]));
-    const nowTs = now();
-    stmts.push(db.prepare('DELETE FROM chat_room_members WHERE room_key = ?').bind(key));
-    ids.forEach((uid) =>
-      stmts.push(
-        db.prepare('INSERT INTO chat_room_members (room_key, user_id, username, added_at) VALUES (?,?,?,?)').bind(
-          key,
-          uid,
-          nameMap.get(uid) || '',
-          nowTs
-        )
-      )
-    );
-  }
-  await db.batch(stmts);
-  return jsonResponse(0, null, '保存成功');
-}
-
-// 删除自定义房间（含其成员关系）
-async function deleteChatRoom(request, env, user) {
-  const key = decodeURIComponent(request.url.split('/').pop());
-  await ensureChatRoomTables(env);
-  const db = getConfigDb(env);
-  await db.batch([
-    db.prepare('DELETE FROM chat_rooms WHERE room_key = ?').bind(key),
-    db.prepare('DELETE FROM chat_room_members WHERE room_key = ?').bind(key),
-  ]);
-  return jsonResponse(0, null, '删除成功');
-}
-
-// 公开聊天房元数据（当前仅一个公共房，多房间管理后续版本扩展）
-async function getChatPublicRoom(env) {
-  const settings = (await getSetting(env, 'chat')) || {};
-  return {
-    key: PUBLIC_CHAT_ROOM_KEY,
-    name: PUBLIC_CHAT_ROOM_NAME,
-    enabled: settings.publicRoomEnabled !== false,
-  };
-}
-
 async function listMessages(env, url) {
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
   const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10)));
@@ -6166,7 +5820,6 @@ const ALWAYS_ACTIVE_SKILLS = [
   'friend.list',
   'media.list',
   'media.usage',
-  'chat.room.list',
   'ai.models',
   'ai.settings',
 ];
@@ -6200,7 +5853,6 @@ const SKILL_PACKAGE_FILES = [
   '06-users',
   '07-friends',
   '08-media',
-  '09-chat',
   '10-ai',
 ];
 
@@ -6219,10 +5871,6 @@ const SKILL_HANDLERS = {
   getAdminMediaUsage,
   getAdminMediaUsageDetail,
   listAdminMessages,
-  listAdminChatRooms,
-  getAdminChatRoomMembers,
-  searchRoomUsers,
-  adminChatDoOverview,
   getSystemStatus,
   listDatabases,
   listAdminAiModels,
@@ -6233,7 +5881,6 @@ const SKILL_HANDLERS = {
   getCommentNotifySettings,
   getInteractionSettings,
   getMessageWallSettings,
-  getChatSettings,
 };
 
 // 特殊执行器：不能走通用 (request,env,user) 调用的技能放这里
@@ -6266,10 +5913,6 @@ const SKILL_WRITE = {
   // —— 友链补充 ——
   'friend.update': { handler: updateFriend, method: 'PATCH', keyParam: 'id', params: ['name', 'url', 'description', 'avatar', 'sortOrder'], superAdmin: false },
   'friend.application.delete': { handler: deleteFriendApplication, method: 'DELETE', keyParam: 'id', params: [], superAdmin: true },
-  // —— 聊天室 ——
-  'chat.room.create': { handler: createChatRoom, method: 'POST', keyParam: null, params: ['name', 'description', 'cover', 'maxUsers', 'members'], superAdmin: false },
-  'chat.room.update': { handler: updateChatRoom, method: 'PATCH', keyParam: 'key', params: ['name', 'description', 'cover', 'maxUsers', 'enabled', 'members'], superAdmin: false },
-  'chat.room.delete': { handler: deleteChatRoom, method: 'DELETE', keyParam: 'key', params: [], superAdmin: true },
 };
 
 // 进程内「待确认」登记表：token -> { resolve, timer, skill, target }
@@ -6324,9 +5967,6 @@ function describeWriteAction(skillId, args) {
     case 'site.info.update': return `更新站点信息（${Object.keys(args || {}).map((k) => k).filter((k) => args[k] !== undefined).join('、') || '无' }）`;
     case 'friend.update': return `编辑友链（id ${brief(args.id)}${args.name ? '，名称 ' + brief(args.name) : ''}）`;
     case 'friend.application.delete': return `删除友链申请（id ${brief(args.id)}）`;
-    case 'chat.room.create': return `创建聊天室「${brief(args.name)}」`;
-    case 'chat.room.update': return `编辑聊天室（key ${brief(args.key)}${args.name ? '，名称 ' + brief(args.name) : ''}）`;
-    case 'chat.room.delete': return `删除聊天室（key ${brief(args.key)}）`;
     default: return `执行写操作 ${skillId}`;
   }
 }
@@ -6773,8 +6413,6 @@ const UNDO_MAP = {
       return { ok: true, message: '已恢复站点信息' };
     },
   },
-  // —— 聊天室 ——
-  'chat.room.create': {
     snapshot: () => null,
     after: (result) => ({ key: result && result.room_key }),
     restore: async (env, log) => {
@@ -6782,70 +6420,52 @@ const UNDO_MAP = {
       if (!key) return { ok: false, error: '缺少新房间 key' };
       await ensureChatRoomTables(env);
       const db = getConfigDb(env);
-      await db.prepare('DELETE FROM chat_room_members WHERE room_key = ?').bind(key).run();
-      await db.prepare('DELETE FROM chat_rooms WHERE room_key = ?').bind(key).run();
-      return { ok: true, message: `已删除创建的聊天室（${key}）` };
     },
   },
-  'chat.room.update': {
     snapshot: async (env, args) => {
       await ensureChatRoomTables(env);
       const db = getConfigDb(env);
       const key = String(args.key || '');
       if (!key) return null;
-      const room = await db.prepare('SELECT * FROM chat_rooms WHERE room_key = ?').bind(key).first();
       if (!room) return null;
-      const members = await db.prepare('SELECT * FROM chat_room_members WHERE room_key = ?').bind(key).all();
       return { room, members: members.results || [] };
     },
     after: null,
     restore: async (env, log) => {
       const before = safeParse(log.before_data);
-      if (!before || !before.room) return { ok: false, error: '缺少聊天室快照' };
       const db = getConfigDb(env);
       const r = before.room;
       await db.prepare(
-        'UPDATE chat_rooms SET name = ?, description = ?, cover = ?, max_users = ?, enabled = ?, updated_at = ? WHERE room_key = ?'
       )
         .bind(r.name, r.description, r.cover, r.max_users, r.enabled, now(), r.room_key)
         .run();
-      await db.prepare('DELETE FROM chat_room_members WHERE room_key = ?').bind(r.room_key).run();
       for (const m of before.members || []) {
-        await db.prepare('INSERT OR IGNORE INTO chat_room_members (room_key, user_id, username, added_at) VALUES (?,?,?,?)')
           .bind(m.room_key, m.user_id, m.username, m.added_at)
           .run();
       }
-      return { ok: true, message: `已恢复聊天室「${r.name}」` };
     },
   },
-  'chat.room.delete': {
     snapshot: async (env, args) => {
       await ensureChatRoomTables(env);
       const db = getConfigDb(env);
       const key = String(args.key || '');
       if (!key) return null;
-      const room = await db.prepare('SELECT * FROM chat_rooms WHERE room_key = ?').bind(key).first();
       if (!room) return null;
-      const members = await db.prepare('SELECT * FROM chat_room_members WHERE room_key = ?').bind(key).all();
       return { room, members: members.results || [] };
     },
     after: null,
     restore: async (env, log) => {
       const before = safeParse(log.before_data);
-      if (!before || !before.room) return { ok: false, error: '缺少聊天室快照' };
       const db = getConfigDb(env);
       const r = before.room;
       await db.prepare(
-        'INSERT OR IGNORE INTO chat_rooms (room_key, name, description, cover, max_users, enabled, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)'
       )
         .bind(r.room_key, r.name, r.description, r.cover, r.max_users, r.enabled, r.created_by, r.created_at, now())
         .run();
       for (const m of before.members || []) {
-        await db.prepare('INSERT OR IGNORE INTO chat_room_members (room_key, user_id, username, added_at) VALUES (?,?,?,?)')
           .bind(m.room_key, m.user_id, m.username, m.added_at)
           .run();
       }
-      return { ok: true, message: `已恢复聊天室「${r.name}」` };
     },
   },
 };
@@ -6872,9 +6492,6 @@ function describeWriteDone(skillId, args, result) {
     case 'site.settings.emailTemplate.update': return `已更新邮件模板`;
     case 'site.terms.update': return `已更新协议/隐私配置`;
     case 'site.info.update': return `已更新站点信息`;
-    case 'chat.room.create': return `已创建聊天室「${String(args.name || '').slice(0, 20)}」`;
-    case 'chat.room.update': return `已编辑聊天室（${args.key}）`;
-    case 'chat.room.delete': return `已删除聊天室（${args.key}）`;
     default: return '已执行';
   }
 }
@@ -6927,9 +6544,6 @@ function describeUndoPreview(skillId, before) {
       case 'site.settings.emailTemplate.update': return '将邮件模板恢复为操作前内容';
       case 'site.terms.update': return '将协议/隐私配置恢复为操作前';
       case 'site.info.update': return '将站点信息恢复为操作前';
-      case 'chat.room.create': return '将删除新建的聊天室';
-      case 'chat.room.update': return before && before.room ? `将聊天室「${trunc(before.room.name)}」恢复为操作前信息及成员` : '将聊天室恢复为操作前状态';
-      case 'chat.room.delete': return before && before.room ? `将恢复已删除的聊天室「${trunc(before.room.name)}」及 ${(before.members || []).length} 位成员` : '将恢复已删除的聊天室';
       default: return '将恢复到操作前状态';
     }
   } catch {
@@ -7126,11 +6740,6 @@ async function deleteUndoLog(request, env, user) {
 async function doWriteSkill(meta, args, ctx) {
   let body = {};
   for (const f of meta.params || []) if (args[f] !== undefined) body[f] = args[f];
-  // 聊天室等字段做后端参数名对齐
-  if (body.maxUsers !== undefined && body.max_users === undefined) {
-    body.max_users = body.maxUsers;
-    delete body.maxUsers;
-  }
   // 站点配置类：updateSettings 期望 body.site 承载站点字段（协议/简介等）
   if (meta.wrapSite) body = { site: body };
   let path = '';
@@ -8326,146 +7935,6 @@ export default {
     }
 
     try {
-      // 生成"登录/权限失败"的错误帧，确保前端收到可读错误
-      function rejectChatSocket(message, code = 403) {
-        const pair = new WebSocketPair();
-        pair[1].accept();
-        pair[1].send(JSON.stringify({ error: message, code }));
-        pair[1].close(1011, String(code));
-        return new Response(null, { status: 101, webSocket: pair[0] });
-      }
-
-      // 聊天室：同源转发给 xin--blog-chat-worker（Service Binding env.CHAT，内部调用，不出公网）
-      // 浏览器只连博客同源域名，国内可访问；聊天 Worker 通过绑定被调用，无公网暴露。
-      // 鉴权在 Pages 端完成：公共房（public）免鉴权；成员房（members）及自定义房（c_*）需在
-      // 校验 token 后注入身份头给聊天 Worker；自定义房还会据此校验成员身份并带上人数上限。
-      if (path.startsWith('/api/chat/')) {
-        // 昵称查重接口：供前端在改名/进房前校验昵称是否占用注册用户名（纯 HTTP，不走 WS）
-        if (path === '/api/chat/check-nickname') {
-          const name = (url.searchParams.get('name') || '').trim();
-          if (!name) return jsonResponse(400, null, '昵称不能为空', 400);
-          const row = await env.DB_USERS.prepare('SELECT id FROM users WHERE username = ?').bind(name).first();
-          if (row) return jsonResponse(409, null, '该昵称已被注册用户占用，请换一个');
-          return jsonResponse(0, { ok: true }, 'ok');
-        }
-
-        if (!env.CHAT) return jsonResponse(500, null, '聊天服务未绑定（env.CHAT）', 500);
-        const chatUrl = new URL(request.url);
-        // 取到房间 key（/api/chat/room/<key>/websocket -> members/public）
-        const seg = chatUrl.pathname.replace(/^\/api\/chat/, '').split('/').filter(Boolean);
-        const roomKey = seg[0] === 'room' ? seg[1] : null;
-        const isMembers = roomKey === ALL_USERS_CHAT_ROOM_KEY;
-        const isCustom = !!roomKey && roomKey.startsWith('c_');
-
-        // 游客房（public）昵称若命中注册用户名，握手阶段直接拒绝，保护注册账号的用户名权益。
-        // 已登录用户（携带有效 token，且其用户名与昵称一致）使用自己的用户名，属于本人，不视为占用。
-        let identity = null;
-        let forwarded = new Request(chatUrl.toString(), request);
-        if (roomKey === PUBLIC_CHAT_ROOM_KEY) {
-          const guestName = (chatUrl.searchParams.get('nickname') || '').trim();
-          // 先认领登录身份：已登录用户在公共房同样注入身份头，让聊天 Worker 识别"本人多端"，
-          // 否则同一账号多客户端会被误判为昵称重复。此解析必须在 guestName 判断之外执行，
-          // 因为登录用户进公共房时常不带 nickname（用户名走 WS 的 { name }），若只在
-          // guestName 内解析，identity 恒为 null，导致身份头缺失、后端误判游客。
-          const token = chatUrl.searchParams.get('token') || '';
-          if (token) identity = await resolveAuthIdentity(token, env);
-          if (guestName) {
-            let own = false;
-            if (identity && identity.username === guestName) own = true;
-            if (!own) {
-              const takenUser = await env.DB_USERS.prepare('SELECT id FROM users WHERE username = ?').bind(guestName).first();
-              if (takenUser) return rejectChatSocket('该昵称已被注册用户占用，请换一个', 409);
-            }
-          }
-          if (identity) {
-            forwarded = new Request(chatUrl.toString(), {
-              ...request,
-              headers: buildAuthHeaders(request.headers, identity).mergedHeaders,
-            });
-          }
-        }
-
-        let maxUsers = 0;
-        if (isMembers || isCustom) {
-          // 成员房/自定义房：从握手 URL 提取 token 并校验，成功后注入身份头
-          const token = chatUrl.searchParams.get('token') || '';
-          identity = await resolveAuthIdentity(token, env);
-          if (!identity) return rejectChatSocket('登录已失效，请重新登录后再进入聊天室');
-          if (isCustom) {
-            // 自定义房：校验该用户是否为成员，并读取人数上限
-            const room = await getRoomForConnect(roomKey, identity.id, env);
-            if (!room) return rejectChatSocket('房间不存在或您不在该房间成员列表中');
-            maxUsers = room.max_users;
-          }
-          // 注入可信身份头（内部绑定调用，聊天 Worker 直接信任）
-          forwarded = new Request(chatUrl.toString(), {
-            ...request,
-            headers: buildAuthHeaders(request.headers, identity).mergedHeaders,
-          });
-          if (maxUsers > 0) {
-            const h = forwarded.headers;
-            h.set('x-room-max-users', String(maxUsers));
-            forwarded = new Request(forwarded, { headers: h });
-          }
-        }
-
-        // /api/chat/room/... -> /api/room/... ，让聊天 Worker 按官方 /api/room 路由处理
-        chatUrl.pathname = '/api' + chatUrl.pathname.slice('/api/chat'.length);
-        forwarded = new Request(chatUrl.toString(), forwarded);
-        return env.CHAT.fetch(forwarded);
-      }
-
-      // ====== 聊天图片（独立于博客媒体库，存于聊天 Worker 的 DO 内）=====
-      // 读取图片：public 免鉴权；members/自定义房需登录（自定义房还需是成员）。
-      // 图片 <img> 无法带自定义 header，故鉴权统一走 URL 上的 ?token=（前端渲染图片时按房间类型附带）。
-      async function canViewChatRoomMedia(roomKey, req) {
-        if (!env.CHAT) return jsonResponse(500, null, '聊天服务未绑定（env.CHAT）', 500);
-        if (roomKey === PUBLIC_CHAT_ROOM_KEY) return true;
-        const token = new URL(req.url).searchParams.get('token') || '';
-        const identity = token ? await resolveAuthIdentity(token, env) : null;
-        if (!identity) return jsonResponse(401, null, '请登录后再查看聊天图片', 401);
-        if (roomKey === ALL_USERS_CHAT_ROOM_KEY) return true;
-        if (roomKey.startsWith('c_')) {
-          const room = await getRoomForConnect(roomKey, identity.id, env);
-          return room ? true : jsonResponse(403, null, '您不在该房间成员列表中', 403);
-        }
-        return true;
-      }
-      // 上传图片：仅登录用户；自定义房校验成员身份。
-      async function chatUploadMedia(req, env2, user) {
-        if (!env2.CHAT) return jsonResponse(500, null, '聊天服务未绑定（env.CHAT）', 500);
-        const key = (new URL(req.url).searchParams.get('room') || PUBLIC_CHAT_ROOM_KEY).trim();
-        const identity = await resolveAuthIdentity(req.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || '', env2);
-        const uid = (identity && identity.id) || user.id;
-        if (key.startsWith('c_')) {
-          const room = await getRoomForConnect(key, uid, env2);
-          if (!room) return jsonResponse(403, null, '您不在该房间成员列表中', 403);
-        }
-        let body;
-        try { body = await req.json(); } catch (e) { return jsonResponse(400, null, '请求体不是合法 JSON', 400); }
-        const upstream = await env2.CHAT.fetch(buildChatSubUrl(key, '/media'), {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-        const text = await upstream.text();
-        return new Response(text, { status: upstream.status, headers: { 'content-type': 'application/json' } });
-      }
-
-      if (method === 'GET' && path.match(/^\/api\/v1\/chat\/media\/[^/]+\/[^/]+$/)) {
-        // path = /api/v1/chat/media/<roomKey>/<id>
-        const seg = path.split('/');
-        const roomKey = seg[5];
-        const id = seg[6];
-        const ok = await canViewChatRoomMedia(roomKey, request);
-        if (ok !== true) return ok;
-        const upstream = await env.CHAT.fetch(buildChatSubUrl(roomKey, '/media/' + id), { method: 'GET' });
-        return new Response(upstream.body, { status: upstream.status, headers: { 'content-type': upstream.headers.get('content-type') || 'image/jpeg', 'cache-control': upstream.headers.get('cache-control') || 'private, max-age=86400' } });
-      }
-      if (method === 'POST' && path === '/api/v1/chat/media/upload') {
-        return await requireAuth(request, env, chatUploadMedia);
-      }
-
       // OpenAI 兼容接口（标准路径 /v1/*，供外部客户端直接以域名作为 base URL 调用）
       if (method === 'GET' && path === '/v1/models') return await openaiModels(request, env);
       if (method === 'POST' && path === '/v1/chat/completions') return await openaiChatCompletions(request, env);
@@ -8534,11 +8003,9 @@ export default {
       if (method === 'GET' && path === '/api/v1/settings/email-template') return await getEmailTemplateSettings(request, env);
       if (method === 'GET' && path === '/api/v1/settings/interaction') return await getInteractionSettings(request, env);
       if (method === 'GET' && path === '/api/v1/settings/message-wall') return await getMessageWallSettings(request, env);
-      if (method === 'GET' && path === '/api/v1/settings/chat') return await getChatSettings(request, env);
       if (method === 'GET' && path === '/api/v1/settings/agent') return await getAgentSettings(request, env);
 
       // 自定义聊天房：当前登录用户可见的房间列表
-      if (method === 'GET' && path === '/api/v1/chat/my-rooms') return await requireAuth(request, env, listMyChatRooms);
 
       // 留言墙公开接口
       if (method === 'GET' && path === '/api/v1/messages/my') return await requireAuth(request, env, listMyMessages);
@@ -8585,18 +8052,11 @@ export default {
       // 留言墙设置：管理页可读，仅站主可改
       if (method === 'GET' && path === '/api/v1/admin/settings/message-wall') return await requireAdmin(request, env, getMessageWallSettings);
       if (method === 'PATCH' && path === '/api/v1/admin/settings/message-wall') return await requireSuperAdmin(request, env, updateMessageWallSettings);
-      // 聊天室设置：管理页可读，仅站主可改
-      if (method === 'GET' && path === '/api/v1/admin/settings/chat') return await requireAdmin(request, env, getChatSettings);
-      if (method === 'PATCH' && path === '/api/v1/admin/settings/chat') return await requireSuperAdmin(request, env, updateChatSettings);
       // 自定义房间管理：管理员可增/改/列表/搜索成员，仅站主可删
-      if (method === 'GET' && path === '/api/v1/admin/chat/rooms') return await requireAdmin(request, env, listAdminChatRooms);
-      if (method === 'GET' && path === '/api/v1/admin/chat/rooms/search-users') return await requireAdmin(request, env, searchRoomUsers);
       if (method === 'GET' && path.match(/^\/api\/v1\/admin\/chat\/rooms\/[^/]+\/members$/)) return await requireAdmin(request, env, getAdminChatRoomMembers);
-      if (method === 'POST' && path === '/api/v1/admin/chat/rooms') return await requireAdmin(request, env, createChatRoom);
       if (method === 'PATCH' && path.match(/^\/api\/v1\/admin\/chat\/rooms\/[^/]+$/)) return await requireAdmin(request, env, updateChatRoom);
       if (method === 'DELETE' && path.match(/^\/api\/v1\/admin\/chat\/rooms\/[^/]+$/)) return await requireSuperAdmin(request, env, deleteChatRoom);
       // 聊天 DO 数据（存储于聊天 Worker 的 Durable Object，独立于博客媒体库）
-      if (method === 'GET' && path === '/api/v1/admin/chat/do/overview') return await requireAdmin(request, env, adminChatDoOverview);
       if (method === 'GET' && path.match(/^\/api\/v1\/admin\/chat\/do\/media\/[^/]+$/)) return await requireAdmin(request, env, adminListChatMedia);
       if (method === 'DELETE' && path.match(/^\/api\/v1\/admin\/chat\/do\/media\/[^/]+\/[^/]+$/)) return await requireAdmin(request, env, adminDeleteChatMedia);
       // 留言墙管理：管理员可审阅/同意/隐藏，仅站主可删除
