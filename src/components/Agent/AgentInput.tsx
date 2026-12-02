@@ -1,12 +1,7 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Box, IconButton, InputBase, Typography, alpha, Select, MenuItem, Tooltip, Switch } from '@mui/material';
 import SendIcon from '@mui/icons-material/Send';
-import AddCircleOutlineIcon from '@mui/icons-material/AddCircleOutline';
-import SentimentSatisfiedAltIcon from '@mui/icons-material/SentimentSatisfiedAlt';
-import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import SmartToyIcon from '@mui/icons-material/SmartToy';
-
-const EmojiPicker = lazy(() => import('@/components/Chat/EmojiPicker'));
 
 interface AgentInputProps {
   disabled?: boolean;
@@ -20,55 +15,18 @@ interface AgentInputProps {
 
 export default function AgentInput({ disabled, onSend, modelOptions, selectedModel, onModelChange, autoCollapse, onAutoCollapseChange }: AgentInputProps) {
   const [value, setValue] = useState('');
-  const [open, setOpen] = useState(false);
-  const [activeView, setActiveView] = useState<'menu' | 'emoji'>('menu');
-  const [panelHeight, setPanelHeight] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const innerRef = useRef<HTMLDivElement>(null);
 
-  useLayoutEffect(() => {
-    const el = innerRef.current;
-    if (!open) {
-      setPanelHeight(0);
-      return;
-    }
-    if (!el) return;
-    const update = () => setPanelHeight(el.scrollHeight);
-    update();
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(update);
-      ro.observe(el);
-      return () => ro.disconnect();
-    }
-    return undefined;
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
-    };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
-  }, [open]);
 
   const doSend = () => {
     const text = value.trim();
     if (!text || disabled) return;
     onSend(text);
     setValue('');
-    setOpen(false);
   };
 
-  const insertEmoji = (emoji: string) => {
-    setValue((v) => v + emoji);
-    inputRef.current?.focus();
-  };
 
   return (
     <Box
-      ref={rootRef}
       sx={{
         display: 'flex',
         flexDirection: 'column',
@@ -137,7 +95,6 @@ export default function AgentInput({ disabled, onSend, modelOptions, selectedMod
 
       <Box sx={{ display: 'flex', alignItems: 'flex-end', gap: 1 }}>
         <InputBase
-          inputRef={inputRef}
           value={value}
           disabled={disabled}
           onChange={(e) => setValue(e.target.value)}
@@ -179,103 +136,7 @@ export default function AgentInput({ disabled, onSend, modelOptions, selectedMod
         >
           <SendIcon sx={{ fontSize: 22 }} />
         </IconButton>
-        <IconButton
-          color={open ? 'primary' : 'default'}
-          disabled={disabled}
-          onClick={() => {
-            if (open) setOpen(false);
-            else {
-              setActiveView('menu');
-              setOpen(true);
-            }
-          }}
-          sx={{
-            flexShrink: 0,
-            transition: 'transform .2s ease',
-            transform: open ? 'rotate(45deg)' : 'none',
-          }}
-        >
-          <AddCircleOutlineIcon sx={{ fontSize: 26 }} />
-        </IconButton>
-      </Box>
 
-      <Box
-        sx={{
-          mt: 0.5,
-          height: panelHeight,
-          overflow: 'hidden',
-          transition: 'height 300ms cubic-bezier(.4,0,.2,1)',
-        }}
-      >
-        <Box
-          ref={innerRef}
-          sx={{
-            borderRadius: (t) => `${t.shape.borderRadius}px`,
-            bgcolor: (t) => alpha(t.palette.text.primary, 0.03),
-            border: '1px solid',
-            borderColor: (t) => alpha(t.palette.divider, 0.6),
-            overflow: 'hidden',
-          }}
-        >
-          {(open || panelHeight > 0) && activeView === 'menu' && (
-            <Box sx={{ display: 'flex', gap: 1.5, p: 1.5 }}>
-              <Box
-                component="button"
-                type="button"
-                onClick={() => setActiveView('emoji')}
-                sx={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: 0.5,
-                  width: 64,
-                  py: 1,
-                  border: 'none',
-                  borderRadius: 2,
-                  bgcolor: 'transparent',
-                  cursor: 'pointer',
-                  '&:hover': (t) => ({ bgcolor: alpha(t.palette.text.primary, 0.06) }),
-                }}
-              >
-                <Box
-                  sx={{
-                    width: 46,
-                    height: 46,
-                    borderRadius: '12px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    bgcolor: (t) => alpha(t.palette.primary.main, 0.12),
-                    color: 'primary.main',
-                  }}
-                >
-                  <SentimentSatisfiedAltIcon sx={{ fontSize: 28 }} />
-                </Box>
-                <Typography variant="caption" sx={{ color: 'text.secondary' }}>
-                  表情
-                </Typography>
-              </Box>
-            </Box>
-          )}
-
-          {(open || panelHeight > 0) && activeView === 'emoji' && (
-            <Box>
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, pl: 0.75, py: 0.5 }}>
-                <IconButton size="small" onClick={() => setActiveView('menu')} aria-label="返回菜单">
-                  <ArrowBackIcon sx={{ fontSize: 20 }} />
-                </IconButton>
-                <Typography variant="subtitle2" sx={{ fontWeight: 600 }}>
-                  表情
-                </Typography>
-              </Box>
-              <Suspense fallback={<Box sx={{ height: 240, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Typography variant="caption" color="text.secondary">加载中…</Typography></Box>}>
-                <Box sx={{ p: 0.5 }}>
-                  <EmojiPicker onEmoji={insertEmoji} />
-                </Box>
-              </Suspense>
-            </Box>
-          )}
-        </Box>
       </Box>
     </Box>
   );
