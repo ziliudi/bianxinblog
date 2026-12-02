@@ -74,24 +74,17 @@ function parseBloggerXml(xml: string): BackupPost[] {
 
 async function localizeExternalImages(post: BackupPost): Promise<BackupPost> {
   const urls = new Set<string>();
-  const regex = /(<img\b[^>]*?\bsrc=["'])(https?:\/\/[^"'\s]+)(["'][^>]*>)/gi;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(post.content))) {
-    if (!match[2].includes('/api/v1/media/')) urls.add(match[2]);
+  const urlPattern = /https?:\\/\\/[^"'\\s<>),]+/gi;
+  for (const match of post.content.match(urlPattern) || []) {
+    if (!match.includes('/api/v1/media/')) urls.add(match.replace(/[),]+$/, ''));
   }
   const replacements = new Map<string, string>();
   for (const url of urls) {
     const result = await apiPost<{ url: string }>('/api/v1/admin/posts/import-image', { url });
     if (result.code === 0 && result.data?.url) replacements.set(url, result.data.url);
   }
-  let content = post.content.replace(regex, (whole, before, url, after) =>
-    replacements.has(url) ? `${before}${replacements.get(url)}${after}` : whole
-  );
-  // 处理 Blogger 常见的 data-src 懒加载地址
-  const lazyRegex = /(data-src=["'])(https?:\/\/[^"'\s]+)(["'])/gi;
-  content = content.replace(lazyRegex, (whole, before, url, after) =>
-    replacements.has(url) ? `${before}${replacements.get(url)}${after}` : whole
-  );
+  let content = post.content;
+  for (const [original, local] of replacements) content = content.split(original).join(local);
   const cover = post.cover_base64 && replacements.get(post.cover_base64) ? replacements.get(post.cover_base64) : post.cover_base64;
   return { ...post, content, cover_base64: cover };
 }
@@ -204,19 +197,26 @@ export function AdvancedSettings() {
       const prepared: BackupPost[] = [];
       for (let index = 0; index < posts.length; index++) {
         setBackupProgress(`正在处理图片与文章：${index + 1}/${posts.length}`);
-        const before = posts[index].content;
         const after = await localizeExternalImages(posts[index]);
-        const beforeCount = (before.match(/<img\b/gi) || []).length;
-        const afterCount = (after.content.match(/<img\b[^>]*src=["']https?:/gi) || []).length;
-        imageFailures += afterCount;
+        const remaining = after.content.match(/https?:\\/\\/[^"'\\s<>),]+/gi) || [];
+        imageFailures += remaining.filter((url) => !url.includes('/api/v1/media/')).length;
         prepared.push(after);
       }
       setBackupProgress('正在写入文章数据库…');
-      const result = await apiPost<{ imported: number; skipped: number; errors: Array<{ title: string; message: string }> }>('/api/v1/admin/posts/import', { posts: prepared });
-      if (result.code !== 0 || !result.data) throw new Error(result.msg || '导入失败');
+      let imported = 0;
+      let skipped = 0;
+      const errors: Array<{ title: string; message: string }> = [];
+      for (let offset = 0; offset < prepared.length; offset += 200) {
+        setBackupProgress(`正在写入数据库：${Math.min(offset + 200, prepared.length)}/${prepared.length}`);
+        const result = await apiPost<{ imported: number; skipped: number; errors: Array<{ title: string; message: string }> }>('/api/v1/admin/posts/import', { posts: prepared.slice(offset, offset + 200) });
+        if (result.code !== 0 || !result.data) throw new Error(result.msg || '导入失败');
+        imported += result.data.imported;
+        skipped += result.data.skipped;
+        errors.push(...result.data.errors);
+      }
       setBackupProgress('');
-      enqueueSnackbar(`导入完成：成功 ${result.data.imported} 篇，跳过 ${result.data.skipped} 篇；未能本地化的图片链接 ${imageFailures} 个`, { variant: result.data.errors.length ? 'warning' : 'success', autoHideDuration: 10000 });
-      if (result.data.errors.length) console.warn('XinBlog import errors', result.data.errors);
+      enqueueSnackbar(`导入完成：成功 ${imported} 篇，跳过 ${skipped} 篇；未能本地化的图片链接 ${imageFailures} 个`, { variant: errors.length ? 'warning' : 'success', autoHideDuration: 10000 });
+      if (errors.length) console.warn('XinBlog import errors', errors);
       if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (error) {
       enqueueSnackbar(error instanceof Error ? error.message : '导入失败', { variant: 'error', autoHideDuration: 10000 });
