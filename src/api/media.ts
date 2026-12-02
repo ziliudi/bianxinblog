@@ -86,6 +86,12 @@ export async function uploadMedia(name: string, base64: string, options?: Upload
   return uploadChunks(finalName, pureBase64, mimeType, size, options);
 }
 
+export async function uploadUserAvatar(base64: string): Promise<UploadMediaResult> {
+  const res = await apiPost<UploadMediaResult>('/api/v1/user/avatar/upload', { base64 });
+  if (res.code !== 0 || !res.data) throw new Error(res.msg || '头像上传失败');
+  return res.data;
+}
+
 export async function deleteMedia(id: string): Promise<boolean> {
   const res = await apiDelete<unknown>(`/api/v1/admin/media/${encodeURIComponent(id)}`);
   return res.code === 0;
