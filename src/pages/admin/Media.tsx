@@ -68,7 +68,7 @@ function getValueByPath(obj: unknown, path: string): unknown {
   }, obj);
 }
 
-function verifyBindings(bindings: AdminMediaBinding[], siteConfig: SiteConfig, mediaId: number): AdminMediaBinding[] {
+function verifyBindings(bindings: AdminMediaBinding[], siteConfig: SiteConfig, mediaId: string): AdminMediaBinding[] {
   return bindings.filter((b) => {
     if (b.type === 'site') {
       const value = getValueByPath(siteConfig, b.key || '');
@@ -159,8 +159,8 @@ export function AdminMedia() {
   const [deleteBindingsLoading, setDeleteBindingsLoading] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const [compressingId, setCompressingId] = useState<number | null>(null);
-  const [detailCache, setDetailCache] = useState<Map<number, AdminMediaDetail>>(new Map());
+  const [compressingId, setCompressingId] = useState<string | null>(null);
+  const [detailCache, setDetailCache] = useState<Map<string, AdminMediaDetail>>(new Map());
 
   const [compressOpen, setCompressOpen] = useState(false);
   const [compressTarget, setCompressTarget] = useState<AdminMedia | null>(null);
