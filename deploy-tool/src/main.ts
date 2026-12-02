@@ -44,7 +44,7 @@ app.innerHTML = `
       <div class="permission-box">
         <strong>Token 所需权限</strong>
         <div class="permission-grid">
-          <span>Pages · Write</span><span>D1 · Edit / Write</span><span>Workers Scripts · Write</span><span>Workers R2 Storage · Write</span><span>Account Settings · Read</span>
+          <span>Pages · Write</span><span>D1 · Edit / Write</span><span>Workers Scripts · Write</span><span>Workers R2 Storage · Write</span><span>Account Settings · Read</span><span>Memberships · Read</span>
         </div>
         <p>请将账户资源范围限定为需要部署的 Cloudflare 账户。Workers Scripts 权限按你的要求列出；当前 XinBlog 采用 Pages Functions，实际脚本随 Pages 一起部署，不会额外创建重复的独立 Worker。</p>
       </div>
@@ -234,7 +234,7 @@ function splitSql(source: string): string[] {
 }
 
 async function ensureD1(name: string): Promise<D1Database> {
-  const list = await cf<D1Database[]>(`${accountPath()}/d1/database?per_page=100`);
+  const list = await cf<D1Database[]>(`${accountPath()}/d1/database?name=${encodeURIComponent(name)}&per_page=10`);
   const found = (list || []).find((db) => db.name === name);
   if (found) {
     log(`复用 D1：${name}`, 'success');
@@ -252,159 +252,10 @@ async function initializeD1(database: D1Database, sqlFile: string) {
   const response = await fetch(`https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${BRANCH}/db/${encodeURIComponent(sqlFile)}`);
   if (!response.ok) throw new Error(`读取 db/${sqlFile} 失败：HTTP ${response.status}`);
   const sql = await response.text();
-  const statements = splitSql(sql);
-  for (let i = 0; i < statements.length; i++) {
-    await cf(`${accountPath()}/d1/database/${database.uuid}/query`, {
-      method: 'POST',
-      body: JSON.stringify({ sql: statements[i] }),
-    });
-  }
-  log(`${database.name} 初始化完成（${statements.length} 条 SQL）`, 'success');
-}
-
-async function ensureBucket() {
-  const list = await cf<{ buckets: { name: string }[] }>(`${accountPath()}/r2/buckets`);
-  if ((list.buckets || []).some((bucket) => bucket.name === BUCKET_NAME)) {
-    log(`复用 R2 存储桶：${BUCKET_NAME}`, 'success');
-    return;
-  }
-  await cf(`${accountPath()}/r2/buckets`, {
+  await cf(`${accountPath()}/d1/database/${database.uuid}/query`, {
     method: 'POST',
-    body: JSON.stringify({ name: BUCKET_NAME, location: 'WNAM' }),
+    body: JSON.stringify({ sql }),
   });
-  log(`已创建 R2 存储桶：${BUCKET_NAME}`, 'success');
+  log(`${database.name} 初始化 SQL 已执行`, 'success');
 }
 
-function pageDeploymentConfig(dbIds: Record<string, string>) {
-  return {
-    compatibility_date: '2026-12-03',
-    compatibility_flags: ['nodejs_compat'],
-    d1_databases: {
-      DB_CONFIG: { id: dbIds.DB_CONFIG },
-      DB_USERS: { id: dbIds.DB_USERS },
-      DB_POSTS: { id: dbIds.DB_POSTS },
-    },
-    r2_buckets: { MEDIA_BUCKET: { name: BUCKET_NAME } },
-  };
-}
-
-async function ensurePages(projectName: string, dbIds: Record<string, string>) {
-  const config = pageDeploymentConfig(dbIds);
-  const current = projects.find((project) => project.name === projectName);
-  if (current) {
-    await cf(`${accountPath()}/pages/projects/${encodeURIComponent(projectName)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({
-        source: {
-          type: 'github',
-          config: {
-            owner: REPO_OWNER,
-            repo_name: REPO_NAME,
-            production_branch: BRANCH,
-            deployments_enabled: true,
-            production_deployments_enabled: true,
-            preview_deployment_setting: 'all',
-          },
-        },
-        build_config: {
-          build_command: 'npm run build:pages',
-          destination_dir: 'dist',
-          root_dir: '/',
-          build_caching: true,
-        },
-        deployment_configs: { production: config, preview: config },
-      }),
-    });
-    log(`已更新 Pages 项目绑定：${projectName}`, 'success');
-    return;
-  }
-  await cf(`${accountPath()}/pages/projects`, {
-    method: 'POST',
-    body: JSON.stringify({
-      name: projectName,
-      production_branch: BRANCH,
-      source: {
-        type: 'github',
-        config: {
-          owner: REPO_OWNER,
-          repo_name: REPO_NAME,
-          production_branch: BRANCH,
-          deployments_enabled: true,
-          production_deployments_enabled: true,
-          preview_deployment_setting: 'all',
-        },
-      },
-      build_config: {
-        build_command: 'npm run build:pages',
-        destination_dir: 'dist',
-        root_dir: '/',
-        build_caching: true,
-      },
-      deployment_configs: { production: config, preview: config },
-    }),
-  });
-  log(`已创建 Git 集成 Pages 项目：${projectName}`, 'success');
-}
-
-async function runDeployment() {
-  const projectName = projectInput.value.trim() || existingSelect.value;
-  if (!projectName) return alert('请填写 Pages 项目名称');
-  if (!/^[a-z0-9][a-z0-9-]{0,57}[a-z0-9]$|^[a-z0-9]$/.test(projectName)) {
-    return alert('Pages 项目名称仅允许小写字母、数字和连字符，且不能以连字符开头或结尾。');
-  }
-  if (!selectedAccount || !token) return alert('请先连接 Cloudflare');
-  if (!confirm(`即将为账户创建/复用 D1、R2，并配置 Pages 项目「${projectName}」。已有数据库会执行幂等初始化 SQL，继续吗？`)) return;
-
-  running = true;
-  deployButton.disabled = true;
-  $('#progress-panel').classList.remove('hidden');
-  $('#logs').innerHTML = '';
-  $('#result').classList.add('hidden');
-  $('#progress-state').textContent = '执行中';
-  try {
-    log('开始检查并创建 D1 数据库…');
-    const dbIds: Record<string, string> = {};
-    for (const def of DB_DEFS) {
-      const db = await ensureD1(def.name);
-      dbIds[def.binding] = db.uuid;
-      await initializeD1(db, def.sql);
-    }
-    log('检查 R2 媒体存储桶…');
-    await ensureBucket();
-    log('创建 / 更新 Pages 项目并配置生产、预览环境绑定…');
-    await ensurePages(projectName, dbIds);
-    log('Cloudflare 已收到 Git 集成配置，正在从 GitHub 拉取源码并构建。', 'success');
-    $('#progress-state').textContent = '已提交';
-    const result = $('#result');
-    result.classList.remove('hidden');
-    result.innerHTML = `<h3>部署配置已提交</h3><p>Pages 构建由 Cloudflare 自动触发。首次 GitHub 集成若尚未授权，请先在 Cloudflare Dashboard 完成 GitHub App 连接。</p><a href="https://${projectName}.pages.dev" target="_blank" rel="noreferrer">打开 ${projectName}.pages.dev ↗</a><p class="muted">构建完成时间取决于 Cloudflare 构建队列；可在 Pages 项目 Deployments 中查看实时状态。</p>`;
-  } catch (error) {
-    log(error instanceof Error ? error.message : String(error), 'error');
-    $('#progress-state').textContent = '失败';
-  } finally {
-    running = false;
-    deployButton.disabled = false;
-  }
-}
-
-connectButton.addEventListener('click', verifyAndLoad);
-accountSelect.addEventListener('change', async () => {
-  selectedAccount = accountSelect.value;
-  deployButton.disabled = true;
-  try {
-    await listPages();
-    setConnection(true, '已连接');
-  } catch (error) {
-    log(error instanceof Error ? error.message : String(error), 'error');
-    setConnection(false, '读取失败');
-  }
-});
-existingSelect.addEventListener('change', () => {
-  if (existingSelect.value) projectInput.value = existingSelect.value;
-});
-projectInput.addEventListener('input', () => {
-  if (existingSelect.value && projectInput.value !== existingSelect.value) existingSelect.value = '';
-  deployButton.disabled = !token || !selectedAccount || running;
-});
-deployButton.addEventListener('click', runDeployment);
-window.addEventListener('beforeunload', () => { token = ''; });
