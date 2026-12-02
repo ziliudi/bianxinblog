@@ -6685,10 +6685,6 @@ async function deleteUndoLog(request, env, user) {
 async function doWriteSkill(meta, args, ctx) {
   let body = {};
   for (const f of meta.params || []) if (args[f] !== undefined) body[f] = args[f];
-  if (body.maxUsers !== undefined && body.max_users === undefined) {
-    body.max_users = body.maxUsers;
-    delete body.maxUsers;
-  }
   // 站点配置类：updateSettings 期望 body.site 承载站点字段（协议/简介等）
   if (meta.wrapSite) body = { site: body };
   let path = '';
