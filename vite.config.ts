@@ -37,6 +37,6 @@ export default defineConfig({
   },
   build: {
     outDir: process.env.CF_PAGES ? 'dist' : '../deploy',
-    emptyOutDir: false,
+    emptyOutDir: Boolean(process.env.CF_PAGES),
   },
 })
