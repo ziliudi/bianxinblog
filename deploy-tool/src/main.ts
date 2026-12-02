@@ -1,40 +1,40 @@
 import './style.css';
 
-type CFResult<T> = { success: boolean; result: T; errors?: { message: string }[]; messages?: { message: string }[] };
+type CFResult<T> = { success: boolean; result: T; errors?: { message: string }[] };
 type Account = { id: string; name: string };
 type D1Database = { uuid: string; name: string };
-type PagesProject = { name: string; subdomain?: string };
-type LogKind = 'info' | 'success' | 'error' | 'warn';
+type PagesProject = { name: string };
+type Deployment = { id?: string; url?: string };
 
-const REPO_OWNER = 'ziliudi';
-const REPO_NAME = 'bianxinblog';
+const OWNER = 'ziliudi';
+const REPO = 'bianxinblog';
 const BRANCH = 'main';
-const DB_DEFS = [
+const API = 'https://api.cloudflare.com/client/v4';
+const BUCKET = 'xinblogmedia';
+const DATABASES = [
   { name: 'myblog-config', binding: 'DB_CONFIG', sql: 'config.sql' },
   { name: 'myblog-users', binding: 'DB_USERS', sql: 'users.sql' },
   { name: 'myblog-posts', binding: 'DB_POSTS', sql: 'posts.sql' },
 ] as const;
-const BUCKET_NAME = 'xinblogmedia';
-const API = 'https://api.cloudflare.com/client/v4';
 
 let token = '';
+let selectedAccount = '';
 let accounts: Account[] = [];
 let projects: PagesProject[] = [];
-let selectedAccount = '';
 let running = false;
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 app.innerHTML = `
   <main class="shell">
     <header class="topbar">
-      <a class="brand" href="#" aria-label="XinBlog"><span class="brand-mark">X</span><span>XinBlog <i>DEPLOY</i></span></a>
+      <a class="brand" href="#"><span class="brand-mark">X</span><span>XinBlog <i>DEPLOY</i></span></a>
       <span class="secure"><span></span> 浏览器本地执行 · Token 不会保存</span>
     </header>
     <section class="hero">
       <div class="eyebrow">CLOUDFLARE · AUTOMATED DEPLOYMENT</div>
       <h1>把博客部署到<br><em>属于你的云端。</em></h1>
       <p>连接 Cloudflare 账户，自动创建 D1、R2，配置 Pages 绑定，并从 GitHub 拉取源码构建部署。</p>
-      <div class="repo-pill"><span class="github-icon">GH</span><span>github.com/${REPO_OWNER}/${REPO_NAME}</span><b>· ${BRANCH}</b></div>
+      <div class="repo-pill"><span class="github-icon">GH</span><span>github.com/${OWNER}/${REPO}</span><b>· ${BRANCH}</b></div>
     </section>
     <section class="panel">
       <div class="panel-head"><div><span class="step">01</span><div><h2>连接 Cloudflare</h2><p>使用具有所需账户权限的 API Token</p></div></div><span id="connection-state" class="state">未连接</span></div>
@@ -48,10 +48,7 @@ app.innerHTML = `
         </div>
         <p>请将账户资源范围限定为需要部署的 Cloudflare 账户。Workers Scripts 权限按你的要求列出；当前 XinBlog 采用 Pages Functions，实际脚本随 Pages 一起部署，不会额外创建重复的独立 Worker。</p>
       </div>
-      <div id="account-wrap" class="hidden">
-        <label class="field-label" for="account">Cloudflare 账户</label>
-        <select id="account"></select>
-      </div>
+      <div id="account-wrap" class="hidden"><label class="field-label" for="account">Cloudflare 账户</label><select id="account"></select></div>
     </section>
     <section class="panel">
       <div class="panel-head"><div><span class="step">02</span><div><h2>部署配置</h2><p>选择或新建 Pages 项目</p></div></div><span class="tag">GitHub 自动构建</span></div>
@@ -59,12 +56,12 @@ app.innerHTML = `
       <div class="project-row"><input id="project" maxlength="58" placeholder="例如 xinblog-site" /><select id="existing"><option value="">新建 Pages 项目</option></select></div>
       <div class="resource-grid">
         <div><span class="resource-icon">D1</span><strong>3 个数据库</strong><small>自动创建并初始化 SQL</small></div>
-        <div><span class="resource-icon">R2</span><strong>媒体存储桶</strong><small>${BUCKET_NAME}</small></div>
+        <div><span class="resource-icon">R2</span><strong>媒体存储桶</strong><small>${BUCKET}</small></div>
         <div><span class="resource-icon">ƒ</span><strong>Pages Worker</strong><small>绑定 D1 + R2</small></div>
       </div>
-      <div class="notice"><strong>首次连接 GitHub 的前提</strong><p>Cloudflare 账户必须已通过 Cloudflare Dashboard 的 Workers & Pages → Create application → Pages → Connect to Git，将 GitHub 账号授权并允许访问 ${REPO_OWNER}/${REPO_NAME}。API Token 不能代替 GitHub App 授权。完成一次授权后，本工具即可通过 API 创建 Git 集成项目并触发 Cloudflare 拉取、构建。</p></div>
+      <div class="notice"><strong>首次连接 GitHub 的前提</strong><p>Cloudflare 账户必须已通过 Cloudflare Dashboard 的 Workers & Pages → Create application → Pages → Connect to Git，将 GitHub 账号授权并允许访问 ${OWNER}/${REPO}。API Token 不能代替 GitHub App 授权。完成一次授权后，本工具即可通过 API 创建 Git 集成项目并触发 Cloudflare 拉取、构建。</p></div>
       <button id="deploy" class="button primary" disabled><span>开始一键部署</span><span aria-hidden="true">↗</span></button>
-      <p class="hint">已有同名 D1 / R2 资源会复用，不会删除或清空现有数据。SQL 使用幂等初始化语句。</p>
+      <p class="hint">已有同名 D1 / R2 资源会复用，不会删除或清空现有数据。SQL 使用幂等初始化语句；执行前建议备份现有数据库。</p>
     </section>
     <section id="progress-panel" class="panel hidden">
       <div class="panel-head"><div><span class="step">03</span><div><h2>部署进度</h2><p>正在配置 Cloudflare 资源</p></div></div><span id="progress-state" class="state">执行中</span></div>
@@ -83,12 +80,14 @@ const existingSelect = $('#existing') as HTMLSelectElement;
 const connectButton = $('#connect') as HTMLButtonElement;
 const deployButton = $('#deploy') as HTMLButtonElement;
 
-function log(message: string, kind: LogKind = 'info') {
+function log(message: string, kind: 'info' | 'success' | 'error' = 'info') {
   const row = document.createElement('div');
   row.className = `log ${kind}`;
-  const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
-  row.innerHTML = `<time>${time}</time><span></span>`;
-  row.querySelector('span')!.textContent = message;
+  const time = document.createElement('time');
+  time.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  const content = document.createElement('span');
+  content.textContent = message;
+  row.append(time, content);
   $('#logs').append(row);
   row.scrollIntoView({ block: 'nearest' });
 }
@@ -103,16 +102,11 @@ function setConnection(connected: boolean, label: string) {
 async function cf<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API}${path}`, {
     ...init,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-      ...init.headers,
-    },
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...init.headers },
   });
   const payload = (await response.json()) as CFResult<T>;
   if (!response.ok || !payload.success) {
-    const message = payload.errors?.map((e) => e.message).join('；') || `Cloudflare API 请求失败（HTTP ${response.status}）`;
-    throw new Error(message);
+    throw new Error(payload.errors?.map((item) => item.message).join('；') || `Cloudflare API 请求失败（HTTP ${response.status}）`);
   }
   return payload.result;
 }
@@ -164,73 +158,13 @@ async function verifyAndLoad() {
   } catch (error) {
     token = '';
     setConnection(false, '验证失败');
-    log(error instanceof Error ? error.message : String(error), 'error');
-    alert(`连接失败：${error instanceof Error ? error.message : String(error)}`);
+    const message = error instanceof Error ? error.message : String(error);
+    log(message, 'error');
+    alert(`连接失败：${message}`);
   } finally {
     connectButton.disabled = false;
     connectButton.textContent = '验证并读取账户';
   }
-}
-
-function splitSql(source: string): string[] {
-  const statements: string[] = [];
-  let current = '';
-  let quote = '';
-  let lineComment = false;
-  let blockComment = false;
-  for (let i = 0; i < source.length; i++) {
-    const char = source[i];
-    const next = source[i + 1];
-    if (lineComment) {
-      current += char;
-      if (char === '\n') lineComment = false;
-      continue;
-    }
-    if (blockComment) {
-      current += char;
-      if (char === '*' && next === '/') {
-        current += next;
-        i++;
-        blockComment = false;
-      }
-      continue;
-    }
-    if (!quote && char === '-' && next === '-') {
-      current += char + next;
-      i++;
-      lineComment = true;
-      continue;
-    }
-    if (!quote && char === '/' && next === '*') {
-      current += char + next;
-      i++;
-      blockComment = true;
-      continue;
-    }
-    if (quote) {
-      current += char;
-      if (char === quote) {
-        if (next === quote) {
-          current += next;
-          i++;
-        } else quote = '';
-      }
-      continue;
-    }
-    if (char === "'" || char === '"' || char === '`') {
-      quote = char;
-      current += char;
-      continue;
-    }
-    if (char === ';') {
-      if (current.trim()) statements.push(current.trim());
-      current = '';
-      continue;
-    }
-    current += char;
-  }
-  if (current.trim()) statements.push(current.trim());
-  return statements;
 }
 
 async function ensureD1(name: string): Promise<D1Database> {
@@ -249,7 +183,7 @@ async function ensureD1(name: string): Promise<D1Database> {
 }
 
 async function initializeD1(database: D1Database, sqlFile: string) {
-  const response = await fetch(`https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/${BRANCH}/db/${encodeURIComponent(sqlFile)}`);
+  const response = await fetch(`https://raw.githubusercontent.com/${OWNER}/${REPO}/${BRANCH}/db/${encodeURIComponent(sqlFile)}`);
   if (!response.ok) throw new Error(`读取 db/${sqlFile} 失败：HTTP ${response.status}`);
   const sql = await response.text();
   await cf(`${accountPath()}/d1/database/${database.uuid}/query`, {
@@ -259,3 +193,139 @@ async function initializeD1(database: D1Database, sqlFile: string) {
   log(`${database.name} 初始化 SQL 已执行`, 'success');
 }
 
+async function ensureBucket() {
+  const result = await cf<{ buckets: { name: string }[] }>(`${accountPath()}/r2/buckets`);
+  if ((result.buckets || []).some((bucket) => bucket.name === BUCKET)) {
+    log(`复用 R2 存储桶：${BUCKET}`, 'success');
+    return;
+  }
+  await cf(`${accountPath()}/r2/buckets`, {
+    method: 'POST',
+    body: JSON.stringify({ name: BUCKET, location: 'WNAM' }),
+  });
+  log(`已创建 R2 存储桶：${BUCKET}`, 'success');
+}
+
+function deploymentConfig(ids: Record<string, string>) {
+  return {
+    compatibility_date: '2026-12-03',
+    compatibility_flags: ['nodejs_compat'],
+    d1_databases: {
+      DB_CONFIG: { id: ids.DB_CONFIG },
+      DB_USERS: { id: ids.DB_USERS },
+      DB_POSTS: { id: ids.DB_POSTS },
+    },
+    r2_buckets: { MEDIA_BUCKET: { name: BUCKET } },
+  };
+}
+
+async function ensurePages(name: string, ids: Record<string, string>) {
+  const config = deploymentConfig(ids);
+  const gitSource = {
+    type: 'github',
+    config: {
+      owner: OWNER,
+      repo_name: REPO,
+      production_branch: BRANCH,
+      deployments_enabled: true,
+      production_deployments_enabled: true,
+      preview_deployment_setting: 'all',
+    },
+  };
+  const buildConfig = {
+    build_command: 'npm run build:pages',
+    destination_dir: 'dist',
+    root_dir: '/',
+    build_caching: true,
+  };
+  const current = projects.find((project) => project.name === name);
+  if (current) {
+    await cf(`${accountPath()}/pages/projects/${encodeURIComponent(name)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        source: gitSource,
+        build_config: buildConfig,
+        deployment_configs: { production: config, preview: config },
+      }),
+    });
+    log(`已更新 Pages 项目源码、构建配置与绑定：${name}`, 'success');
+  } else {
+    await cf(`${accountPath()}/pages/projects`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name,
+        production_branch: BRANCH,
+        source: gitSource,
+        build_config: buildConfig,
+        deployment_configs: { production: config, preview: config },
+      }),
+    });
+    log(`已创建 Git 集成 Pages 项目：${name}`, 'success');
+  }
+}
+
+async function runDeployment() {
+  const name = projectInput.value.trim() || existingSelect.value;
+  if (!name) return alert('请填写 Pages 项目名称');
+  if (!/^[a-z0-9][a-z0-9-]{0,57}[a-z0-9]$|^[a-z0-9]$/.test(name)) return alert('Pages 项目名称仅允许小写字母、数字和连字符，且不能以连字符开头或结尾。');
+  if (!selectedAccount || !token) return alert('请先连接 Cloudflare');
+  if (!confirm(`即将为账户创建/复用 D1、R2，并配置 Pages 项目「${name}」。已有数据库会执行幂等初始化 SQL，继续吗？`)) return;
+
+  running = true;
+  deployButton.disabled = true;
+  $('#progress-panel').classList.remove('hidden');
+  $('#logs').innerHTML = '';
+  $('#result').classList.add('hidden');
+  $('#progress-state').textContent = '执行中';
+  try {
+    const ids: Record<string, string> = {};
+    for (const definition of DATABASES) {
+      log(`检查数据库：${definition.name}`);
+      const database = await ensureD1(definition.name);
+      ids[definition.binding] = database.uuid;
+      await initializeD1(database, definition.sql);
+    }
+    log('检查 R2 媒体存储桶…');
+    await ensureBucket();
+    log('配置 Pages Git 仓库、构建命令和运行时绑定…');
+    await ensurePages(name, ids);
+    const deployment = await cf<Deployment>(`${accountPath()}/pages/projects/${encodeURIComponent(name)}/deployments`, {
+      method: 'POST',
+      body: JSON.stringify({ branch: BRANCH }),
+    });
+    log(`已触发 GitHub ${BRANCH} 分支构建。${deployment.id ? ` Deployment: ${deployment.id}` : ''}`, 'success');
+    $('#progress-state').textContent = '构建已触发';
+    const result = $('#result');
+    result.classList.remove('hidden');
+    const siteUrl = deployment.url || `https://${name}.pages.dev`;
+    result.innerHTML = `<h3>已触发 Cloudflare Pages 构建</h3><p>Cloudflare 正在从 GitHub 的 ${BRANCH} 分支拉取源码并构建。请在 Deployments 页面查看构建阶段和最终状态。</p><a href="${siteUrl}" target="_blank" rel="noreferrer">打开部署站点 ↗</a><p class="muted">如果 GitHub App 尚未授权访问仓库，Cloudflare 将无法拉取源码，请先完成一次授权。</p>`;
+  } catch (error) {
+    log(error instanceof Error ? error.message : String(error), 'error');
+    $('#progress-state').textContent = '失败';
+  } finally {
+    running = false;
+    deployButton.disabled = !token || !selectedAccount;
+  }
+}
+
+connectButton.addEventListener('click', verifyAndLoad);
+accountSelect.addEventListener('change', async () => {
+  selectedAccount = accountSelect.value;
+  deployButton.disabled = true;
+  try {
+    await listPages();
+    setConnection(true, '已连接');
+  } catch (error) {
+    log(error instanceof Error ? error.message : String(error), 'error');
+    setConnection(false, '读取失败');
+  }
+});
+existingSelect.addEventListener('change', () => {
+  if (existingSelect.value) projectInput.value = existingSelect.value;
+});
+projectInput.addEventListener('input', () => {
+  if (existingSelect.value && projectInput.value !== existingSelect.value) existingSelect.value = '';
+  deployButton.disabled = !token || !selectedAccount || running;
+});
+deployButton.addEventListener('click', runDeployment);
+window.addEventListener('beforeunload', () => { token = ''; });
