@@ -43,8 +43,7 @@ export function MainLayout({ children }: MainLayoutProps) {
   }, [location.pathname, scrollToTop]);
 
   // 聊天房间页 / Agent 页沉浸式：隐藏顶栏/页脚，页面本身不滚动，滚动交由消息列表内部处理。
-  //// 注意：仅对 `/chat/:roomKey` 房间路由和 `/agent/:dialogId` 对话路由生效，`/chat`「/agent」列表页保持正常布局。
-  const isImmersive = location.pathname.startsWith('/chat/') || location.pathname.startsWith('/agent/');
+  const isImmersive = location.pathname.startsWith('/agent/');
 
   // 全屏英雄区：仅首页 + fullscreen 模式下生效，此时顶部导航透明悬浮。
   // 侧边栏布局与顶部栏布局共用此信号（两者只差侧边栏是否存在，透明逻辑一致）。
