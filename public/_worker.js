@@ -1589,8 +1589,8 @@ async function importPostBackup(request, env, user) {
     const updatedAt = item.updated_at && !Number.isNaN(Date.parse(item.updated_at)) ? new Date(item.updated_at).toISOString() : createdAt;
     try {
       const result = await env.DB_POSTS.prepare(
-        'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, reading_time, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).bind(title, slug, String(item.excerpt || content.slice(0, 160)), content, item.cover || item.cover_base64 || null, user.id, item.status === 'draft' ? 'draft' : 'published', readingTime(content), createdAt, updatedAt).run();
+        'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).bind(title, slug, String(item.excerpt || content.slice(0, 160)), content, item.cover || item.cover_base64 || null, user.id, item.status === 'draft' ? 'draft' : 'published', Math.max(0, Number(item.views) || 0), readingTime(content), createdAt, updatedAt).run();
       const postId = result.meta ? result.meta.last_row_id : null;
       const tagNames = Array.isArray(item.tags) ? item.tags.map((tag) => typeof tag === 'string' ? tag : tag.name).filter(Boolean) : [];
       const tags = await findOrCreateTags(env, tagNames);
@@ -1637,7 +1637,7 @@ async function importExternalImage(request, env, user) {
   const bucket = getMediaBucket(env);
   if (!bucket) return jsonResponse(500, null, 'MEDIA_BUCKET 未配置', 500);
   await ensureMediaFolders(bucket);
-  const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/svg+xml': 'svg' })[type];
+  const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif' })[type];
   if (!ext) return jsonResponse(400, null, '暂不支持该图片格式');
   const key = `post-images/${crypto.randomUUID()}-import.${ext}`;
   await bucket.put(key, data, { httpMetadata: { contentType: type, cacheControl: 'public, max-age=31536000, immutable' } });
