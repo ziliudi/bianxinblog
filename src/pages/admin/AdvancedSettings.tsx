@@ -34,39 +34,62 @@ const importedImageCache = new Map<string, string>();
 function parseBloggerXml(xml: string): BackupPost[] {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('XML 文件格式错误，无法解析');
-  const entries = Array.from(doc.getElementsByTagName('entry'));
+
+  // Blogger Takeout may use a default Atom namespace or prefixed Atom tags.
+  const byLocalName = (root: Element | Document, name: string): Element[] =>
+    Array.from(root.getElementsByTagNameNS('*', name));
+  const textOf = (root: Element, name: string): string =>
+    byLocalName(root, name)[0]?.textContent?.trim() || '';
+
+  const entries = byLocalName(doc, 'entry');
   const posts: BackupPost[] = [];
   for (const entry of entries) {
-    const categories = Array.from(entry.getElementsByTagName('category'));
-    // Blogger Takeout 2018 uses blogger:type="POST" instead of the
-    // older Blogger category term ending in "#post".
-    const bloggerType = entry.getAttributeNS('http://schemas.google.com/blogger/2018', 'type')
-      || Array.from(entry.attributes).find((attribute) =>
-        attribute.localName === 'type' && attribute.namespaceURI?.includes('blogger')
-      )?.value;
-    const isPost = bloggerType?.toUpperCase() === 'POST'
-      || categories.some((node) => (node.getAttribute('term') || '').includes('#post'));
-    if (!isPost) continue;
-    const title = entry.getElementsByTagName('title')[0]?.textContent?.trim() || '';
-    const contentNode = entry.getElementsByTagName('content')[0];
+    const categories = byLocalName(entry, 'category');
+    const categoryTerms = categories.map((node) => node.getAttribute('term') || '');
+    const entryId = textOf(entry, 'id');
+    const bloggerTypeAttribute = Array.from(entry.attributes).find((attribute) =>
+      attribute.localName.toLowerCase() === 'type' &&
+      (attribute.namespaceURI || attribute.name).toLowerCase().includes('blogger')
+    )?.value;
+    const bloggerTypeElement = byLocalName(entry, 'type').find((node) =>
+      (node.namespaceURI || node.prefix || '').toLowerCase().includes('blogger')
+    )?.textContent?.trim();
+    const bloggerType = (bloggerTypeAttribute || bloggerTypeElement || '').toUpperCase();
+
+    const explicitlyPost = bloggerType === 'POST' ||
+      categoryTerms.some((term) => /#post\b|\/post\b/i.test(term));
+    const explicitlyNotPost = ['PAGE', 'COMMENT', 'TEMPLATE'].includes(bloggerType) ||
+      categoryTerms.some((term) => /#(?:page|comment|template)\b|\/(?:page|comment|template)\b/i.test(term)) ||
+      /\.comment-|\/comment\//i.test(entryId);
+
+    // Some Takeout Atom variants omit the Blogger kind category. Their post
+    // IDs contain ".post-" while page IDs contain ".page-".
+    const inferredPost = /\.post-[^/]+$/i.test(entryId) &&
+      !/\.page-|\.comment-/i.test(entryId);
+    if (explicitlyNotPost || !(explicitlyPost || inferredPost)) continue;
+
+    const title = textOf(entry, 'title');
+    const contentNode = byLocalName(entry, 'content')[0];
     const content = contentNode?.textContent || '';
     if (!title || !content) continue;
-    const published = entry.getElementsByTagName('published')[0]?.textContent || new Date().toISOString();
-    const updated = entry.getElementsByTagName('updated')[0]?.textContent || published;
-    const draft = entry.getElementsByTagNameNS('http://purl.org/atom/app#', 'draft')[0]?.textContent === 'yes';
-    const tags = categories
-      .map((node) => node.getAttribute('term') || '')
-      .filter((term) => term && !term.includes('#post') && !term.includes('#page') && !term.includes('#template'))
+
+    const published = textOf(entry, 'published') || textOf(entry, 'updated') || new Date().toISOString();
+    const updated = textOf(entry, 'updated') || published;
+    const draftNode = byLocalName(entry, 'draft').find((node) =>
+      (node.namespaceURI || '').includes('atom/app')
+    ) || byLocalName(entry, 'control').flatMap((node) => byLocalName(node, 'draft'))[0];
+    const draft = draftNode?.textContent?.trim().toLowerCase() === 'yes';
+    const tags = categoryTerms
+      .filter((term) => term && !/#(?:post|page|template|comment)\b|\/(?:post|page|template|comment)\b/i.test(term))
       .map((name) => ({ name }));
     const image = content.match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i)?.[1] || '';
-    const idText = entry.getElementsByTagName('id')[0]?.textContent || '';
-    const slugPart = idText.split('-').pop() || '';
+    const slugPart = entryId.split('-').pop() || '';
     const slug = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `blogger-${posts.length + 1}`;
     posts.push({
       id: posts.length + 1,
       title,
       slug: `${slug}-${slugPart.replace(/[^a-zA-Z0-9]/g, '').slice(-8) || posts.length + 1}`,
-      excerpt: content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160),
+      excerpt: content.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 160),
       content,
       cover_base64: image,
       status: draft ? 'draft' : 'published',
@@ -77,7 +100,9 @@ function parseBloggerXml(xml: string): BackupPost[] {
       tags,
     });
   }
-  if (!posts.length) throw new Error('没有找到 Blogger 博文。请确认这是 Blogger 导出的 Atom XML 文件。');
+  if (!posts.length) {
+    throw new Error(`没有识别到博文（Atom entry 数量：${entries.length}）。该文件结构可能与当前解析规则不同，请提供 feed.atom 以便精确适配。`);
+  }
   return posts;
 }
 
