@@ -50,9 +50,7 @@ XinBlog 是一个基于 Cloudflare 平台构建的开源个人博客系统，提
 
 ## 一键部署工具
 
-仓库内置独立的 Cloudflare 一键部署工具，目录为 [`deploy-tool/`](./deploy-tool/)。它可验证 Cloudflare API Token、创建或复用 D1 / R2、执行数据库初始化 SQL，并创建 GitHub 集成的 Pages 项目及其 D1 / R2 绑定。使用说明见 [deploy-tool/README.md](./deploy-tool/README.md)。
-
-首次使用前需在 Cloudflare Dashboard 将 GitHub 账号连接到 Pages，并授权访问本仓库；API Token 不能代替 GitHub App 授权。部署工具使用同源 Pages Function 转发 Cloudflare API 请求，Token 不会被持久化。部署工具本身的 Pages 配置为 Root directory `/deploy-tool`、Build command `npm run build`、Build output directory `dist`。
+独立的 Cloudflare 一键部署工具已迁移至 [ziliudi/bianxindeploy](https://github.com/ziliudi/bianxindeploy)。工具默认使用本仓库 `https://github.com/ziliudi/bianxinblog`；也支持使用者自行填写魔改版 XinBlog GitHub 仓库地址。
 
 ## 部署
 
