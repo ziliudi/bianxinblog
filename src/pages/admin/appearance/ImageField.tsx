@@ -44,7 +44,7 @@ export function ImageField({
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [pendingDeleteMediaId, setPendingDeleteMediaId] = useState<number | null>(null);
+  const [pendingDeleteMediaId, setPendingDeleteMediaId] = useState<string | null>(null);
 
   const sizeOptions = useMemo(() => {
     const options: number[] = [];
