@@ -16,6 +16,10 @@ export function BasicPanel({ editor }: { editor: AppearanceEditor }) {
     setShareImage,
     footerText,
     setFooterText,
+    footerBlogName,
+    setFooterBlogName,
+    footerBlogUrl,
+    setFooterBlogUrl,
     paginationMode,
     setPaginationMode,
     pageSize,
@@ -78,6 +82,20 @@ export function BasicPanel({ editor }: { editor: AppearanceEditor }) {
           isMobileAdmin={isMobileAdmin}
           onUpload={handleImageUpload}
           hint="建议 1200×630，压缩到 100KB 以内，也可引用自定义 URL"
+        />
+        <TextField
+          label="页脚博客名称"
+          value={footerBlogName}
+          onChange={(e) => setFooterBlogName(e.target.value)}
+          fullWidth
+          placeholder="老土日记"
+        />
+        <TextField
+          label="页脚博客链接地址"
+          value={footerBlogUrl}
+          onChange={(e) => setFooterBlogUrl(e.target.value)}
+          fullWidth
+          placeholder="留空则使用当前博客地址"
         />
         <TextField
           label="页脚自定义文本"
