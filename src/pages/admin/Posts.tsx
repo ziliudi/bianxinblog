@@ -131,7 +131,7 @@ export function AdminPosts() {
   const [tags, setTags] = useState<AdminTag[]>(tagsCache.data?.list || []);
   const [loading, setLoading] = useState(!(postsCache.hit && tagsCache.hit));
   const [view, setView] = useState<'list' | 'editor'>('list');
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(10);
   const [total, setTotal] = useState(postsCache.data?.total || 0);
@@ -140,11 +140,11 @@ export function AdminPosts() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [editorLoading, setEditorLoading] = useState(false);
   const [coverLoading, setCoverLoading] = useState(false);
-  const [pendingMediaIds, setPendingMediaIds] = useState<number[]>([]);
+  const [pendingMediaIds, setPendingMediaIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [removeCoverDialogOpen, setRemoveCoverDialogOpen] = useState(false);
-  const [removeCoverMediaId, setRemoveCoverMediaId] = useState<number | null>(null);
+  const [removeCoverMediaId, setRemoveCoverMediaId] = useState<string | null>(null);
   const [coverUrlInput, setCoverUrlInput] = useState('');
   const [inlineImageDialogOpen, setInlineImageDialogOpen] = useState(false);
   const [addTagDialogOpen, setAddTagDialogOpen] = useState(false);
@@ -532,7 +532,7 @@ export function AdminPosts() {
       setFormError(`正文图片压缩后仍超过 ${Math.round(MAX_INLINE_IMAGE_SIZE / 1024)}KB`);
       return null;
     }
-    const media = await uploadMedia(file.name, base64);
+    const media = await uploadMedia(file.name, base64, { folder: 'post-images' });
     return media.url;
   };
 
