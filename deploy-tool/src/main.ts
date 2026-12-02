@@ -123,8 +123,13 @@ function accountPath() {
 }
 
 async function listPages() {
-  const data = await cf<PagesProject[]>(`${accountPath()}/pages/projects`);
-  projects = data || [];
+  const all: PagesProject[] = [];
+  for (let page = 1; page <= 100; page++) {
+    const batch = await cf<PagesProject[]>(`${accountPath()}/pages/projects?page=${page}&per_page=10`);
+    all.push(...(batch || []));
+    if (!batch || batch.length < 10) break;
+  }
+  projects = all;
   existingSelect.innerHTML = '<option value="">新建 Pages 项目</option>';
   for (const item of projects) {
     const option = document.createElement('option');
