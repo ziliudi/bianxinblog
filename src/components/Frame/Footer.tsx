@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { useSiteStore } from '@/stores/siteStore';
 import { resolveSpacingConfig } from '@/utils/spacingConfig';
 import { fetchAllPosts } from '@/api/posts';
-import { APP_VERSION, SITE_NAME, SITE_HOMEPAGE_URL } from '@/config';
+import { SITE_NAME, SITE_HOMEPAGE_URL } from '@/config';
 
 export function Footer() {
   const { config } = useSiteStore();
@@ -88,7 +88,7 @@ export function Footer() {
             >
               {blogName}
             </Box>
-            版权所有 · {APP_VERSION} 由{' '}
+            版权所有。由
             <Box
               component="a"
               href={SITE_HOMEPAGE_URL}
