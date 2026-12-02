@@ -32,78 +32,118 @@ interface BackupPayload {
 const importedImageCache = new Map<string, string>();
 
 function parseBloggerXml(xml: string): BackupPost[] {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.querySelector('parsererror')) throw new Error('XML 文件格式错误，无法解析');
+  const source = xml.replace(/^\uFEFF/, '').trim();
+  if (!source) throw new Error('选择的文件内容为空，请重新选择 feed.atom 文件');
 
-  // Blogger Takeout may use a default Atom namespace or prefixed Atom tags.
-  const byLocalName = (root: Element | Document, name: string): Element[] =>
-    Array.from(root.getElementsByTagNameNS('*', name));
-  const textOf = (root: Element, name: string): string =>
-    byLocalName(root, name)[0]?.textContent?.trim() || '';
+  const doc = new DOMParser().parseFromString(source, 'application/xml');
+  const parserError = doc.getElementsByTagName('parsererror')[0];
+  if (parserError) throw new Error('Blogger Atom XML 解析失败：' + (parserError.textContent?.slice(0, 180) || '文件不是有效 XML'));
 
-  const entries = byLocalName(doc, 'entry');
+  // Use localName instead of relying on a particular namespace prefix.
+  const descendants = (root: Element | Document, name: string): Element[] =>
+    Array.from(root.getElementsByTagName('*')).filter((node) => node.localName?.toLowerCase() === name.toLowerCase());
+  const first = (root: Element, name: string): Element | undefined => descendants(root, name)[0];
+  const textOf = (root: Element, name: string): string => first(root, name)?.textContent?.trim() || '';
+
+  const rootName = doc.documentElement?.localName?.toLowerCase();
+  if (rootName !== 'feed') {
+    throw new Error('文件根节点不是 Blogger Atom feed（检测到：' + (rootName || '空') + '）。请解压 Google Takeout，并选择对应博客目录里的 feed.atom，而不是 ZIP 或主题 XML。');
+  }
+
+  const entries = descendants(doc.documentElement, 'entry');
   const posts: BackupPost[] = [];
   for (const entry of entries) {
-    const categories = byLocalName(entry, 'category');
+    const categories = descendants(entry, 'category');
     const categoryTerms = categories.map((node) => node.getAttribute('term') || '');
     const entryId = textOf(entry, 'id');
-    const bloggerTypeAttribute = Array.from(entry.attributes).find((attribute) =>
-      attribute.localName.toLowerCase() === 'type' &&
-      (attribute.namespaceURI || attribute.name).toLowerCase().includes('blogger')
-    )?.value;
-    const bloggerTypeElement = byLocalName(entry, 'type').find((node) =>
-      (node.namespaceURI || node.prefix || '').toLowerCase().includes('blogger')
-    )?.textContent?.trim();
-    const bloggerType = (bloggerTypeAttribute || bloggerTypeElement || '').toUpperCase();
 
+    const bloggerType = descendants(entry, 'type').find((node) =>
+      (node.namespaceURI || '').toLowerCase().includes('schemas.google.com/blogger')
+    )?.textContent?.trim().toUpperCase() || '';
+
+    const kindTerms = categoryTerms.join(' ').toLowerCase();
     const explicitlyPost = bloggerType === 'POST' ||
-      categoryTerms.some((term) => /#post\b|\/post\b/i.test(term));
+      /schemas\.google\.com\/blogger\/\d+\/kind#post|\/kind#post|#post(?:\b|$)/i.test(kindTerms);
     const explicitlyNotPost = ['PAGE', 'COMMENT', 'TEMPLATE'].includes(bloggerType) ||
-      categoryTerms.some((term) => /#(?:page|comment|template)\b|\/(?:page|comment|template)\b/i.test(term)) ||
-      /\.comment-|\/comment\//i.test(entryId);
-
-    // Some Takeout Atom variants omit the Blogger kind category. Their post
-    // IDs contain ".post-" while page IDs contain ".page-".
-    const inferredPost = /\.post-[^/]+$/i.test(entryId) &&
-      !/\.page-|\.comment-/i.test(entryId);
+      /kind#(?:page|comment|template)|#(?:page|comment|template)(?:\b|$)/i.test(kindTerms) ||
+      /\.comment-/i.test(entryId);
+    const inferredPost = /\.post-[^/]+$/i.test(entryId) && !/\.page-|\.comment-/i.test(entryId);
     if (explicitlyNotPost || !(explicitlyPost || inferredPost)) continue;
 
     const title = textOf(entry, 'title');
-    const contentNode = byLocalName(entry, 'content')[0];
-    const content = contentNode?.textContent || '';
-    if (!title || !content) continue;
+    const contentNode = first(entry, 'content');
+    if (!title || !contentNode) continue;
+
+    // Blogger Takeout normally stores HTML as escaped text in <content type="html">.
+    // Also support Atom XHTML content without flattening its markup into plain text.
+    const contentType = (contentNode.getAttribute('type') || 'text').toLowerCase();
+    const content = contentType === 'xhtml'
+      ? Array.from(contentNode.childNodes).map((node) => new XMLSerializer().serializeToString(node)).join('')
+      : (contentNode.textContent || '');
+    if (!content.trim()) continue;
 
     const published = textOf(entry, 'published') || textOf(entry, 'updated') || new Date().toISOString();
     const updated = textOf(entry, 'updated') || published;
-    const draftNode = byLocalName(entry, 'draft').find((node) =>
-      (node.namespaceURI || '').includes('atom/app')
-    ) || byLocalName(entry, 'control').flatMap((node) => byLocalName(node, 'draft'))[0];
-    const draft = draftNode?.textContent?.trim().toLowerCase() === 'yes';
-    const tags = categoryTerms
-      .filter((term) => term && !/#(?:post|page|template|comment)\b|\/(?:post|page|template|comment)\b/i.test(term))
+    const draftNode = descendants(entry, 'draft').find((node) =>
+      (node.namespaceURI || '').toLowerCase().includes('atom/app')
+    );
+    const statusNode = descendants(entry, 'status').find((node) =>
+      (node.namespaceURI || '').toLowerCase().includes('schemas.google.com/blogger')
+    );
+    const draft = draftNode?.textContent?.trim().toLowerCase() === 'yes' ||
+      statusNode?.textContent?.trim().toUpperCase() === 'DRAFT';
+
+    const tags = categories
+      .filter((node) => !/schemas\.google\.com\/g\/2005#kind/i.test(node.getAttribute('scheme') || ''))
+      .map((node) => node.getAttribute('term') || '')
+      .filter(Boolean)
       .map((name) => ({ name }));
+
     const image = content.match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i)?.[1] || '';
     const slugPart = entryId.split('-').pop() || '';
-    const slug = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `blogger-${posts.length + 1}`;
+    const slug = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'blogger-' + (posts.length + 1);
+    const plainText = content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
     posts.push({
       id: posts.length + 1,
       title,
-      slug: `${slug}-${slugPart.replace(/[^a-zA-Z0-9]/g, '').slice(-8) || posts.length + 1}`,
-      excerpt: content.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 160),
+      slug: slug + '-' + (slugPart.replace(/[^a-zA-Z0-9]/g, '').slice(-8) || String(posts.length + 1)),
+      excerpt: plainText.slice(0, 160),
       content,
       cover_base64: image,
       status: draft ? 'draft' : 'published',
       views: 0,
-      reading_time: Math.max(1, Math.ceil(content.length / 300)),
+      reading_time: Math.max(1, Math.ceil(plainText.length / 300)),
       created_at: published,
       updated_at: updated,
       tags,
     });
   }
+
   if (!posts.length) {
-    throw new Error(`没有识别到博文（Atom entry 数量：${entries.length}）。该文件结构可能与当前解析规则不同，请提供 feed.atom 以便精确适配。`);
+    throw new Error('没有识别到 Blogger 博文（Atom entry 数量：' + entries.length + '）。已成功读取 XML，但没有找到 POST 条目；请检查 Blogger 类型标记。');
   }
   return posts;
+}
+
+async function readBackupFile(file: File): Promise<string> {
+  if (!file || typeof file.size !== 'number') throw new Error('浏览器没有返回有效文件，请重新选择 feed.atom');
+  if (file.size === 0) throw new Error('所选文件大小为 0，请重新从系统文件管理器选择 feed.atom');
+  try {
+    if (typeof file.text === 'function') {
+      const text = await file.text();
+      if (text) return text;
+    }
+  } catch {
+    // Some mobile browser file providers expose File but reject File.text(); try FileReader.
+  }
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('浏览器无法读取所选文件。请尝试先将 feed.atom 复制到设备本地下载目录，再重新选择。'));
+    reader.onload = () => typeof reader.result === 'string'
+      ? resolve(reader.result)
+      : reject(new Error('文件读取结果不是文本，请确认选择的是 feed.atom 或 JSON 备份文件'));
+    reader.readAsText(file, 'UTF-8');
+  });
 }
 
 async function localizeExternalImages(post: BackupPost): Promise<BackupPost> {
@@ -235,7 +275,7 @@ export function AdvancedSettings() {
     setBackupBusy(true);
     try {
       setBackupProgress('正在读取备份文件…');
-      const raw = await file.text();
+      const raw = await readBackupFile(file);
       let posts: BackupPost[];
       if (/\.(xml|atom)$/i.test(file.name) || raw.trimStart().startsWith('<?xml') || raw.includes('<feed')) {
         posts = parseBloggerXml(raw);
