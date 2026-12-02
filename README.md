@@ -50,20 +50,54 @@ XinBlog 是一个基于 Cloudflare 平台构建的开源个人博客系统，提
 
 ## 一键部署工具
 
-独立的 Cloudflare 一键部署工具已迁移至 [ziliudi/bianxindeploy](https://github.com/ziliudi/bianxindeploy)。工具默认使用本仓库 `https://github.com/ziliudi/bianxinblog`；也支持使用者自行填写魔改版 XinBlog GitHub 仓库地址。
+可以使用在线部署工具自动将 XinBlog 部署到 Cloudflare：
 
-## 部署
+**部署工具网站：[https://bianxindeploy.pages.dev](https://bianxindeploy.pages.dev)**
 
-XinBlog 使用 Cloudflare Pages Functions、D1 和 R2。部署前需要准备 Cloudflare 账号，并按项目数据库初始化文档创建和绑定所需资源。
+部署工具源码：[ziliudi/bianxindeploy](https://github.com/ziliudi/bianxindeploy)。
 
-- D1 数据库：`myblog-config`、`myblog-users`、`myblog-posts`
-- R2 存储桶：`xinblogmedia`
-- Worker / Pages Functions 的 R2 绑定名称：`MEDIA_BUCKET`
-- D1 绑定名称：`DB_CONFIG`、`DB_USERS`、`DB_POSTS`
+工具默认使用本仓库 `https://github.com/ziliudi/bianxinblog作为博客源码；如果你使用了魔改版，也可以在工具中选择“使用魔改版仓库”，填写自己的 GitHub 仓库地址。工具会根据所选仓库下载数据库初始化 SQL，并将该仓库配置为 Cloudflare Pages 的 Git 源码。
 
-数据库初始化 SQL 和配置说明见 [db/数据库初始化.md](./db/数据库初始化.md)。
+### 使用在线工具部署
 
-部署时请根据自己的 Cloudflare 项目配置绑定和环境变量。不要将 Cloudflare API Token 或其他密钥提交到仓库。
+1. **准备 Cloudflare 账号和 API Token**
+   - 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/)。
+   - 创建一个具有下列权限的 API Token，并将资源范围限制在需要部署的账户：
+     - Account：Pages — Read、Edit（读写）。
+     - Account：D1 — Read、Edit（读写）。
+     - Account：Workers Scripts — Read、Edit（读写）。
+     - Account：Workers R2 Storage — Read、Edit（读写）。
+     - Account：Account Settings — Read。
+     - User：Memberships — Read。
+   - 创建后复制 Token。不要将 Token 发给他人或提交到 Git 仓库。
+
+2. **授权 Cloudflare 连接 GitHub**
+   - 在 Cloudflare Dashboard 中进入 **Workers 和 Pages → 创建应用程序 → Pages → 连接到 Git**，按页面提示连接 GitHub。
+   - 确保 Cloudflare 的 GitHub App 有权访问要部署的源码仓库。
+   - 使用默认源码时，授权 `ziliudi/bianxinblog`；使用魔改版时，授权你填写的自定义仓库。API Token 不能代替 GitHub App 的仓库授权。
+
+3. **打开部署工具并连接账户**
+   - 访问 [https://bianxindeploy.pages.dev](https://bianxindeploy.pages.dev)。
+   - 粘贴 Cloudflare API Token，点击“验证并读取账户”，然后选择要部署到的 Cloudflare 账户。
+
+4. **选择源码仓库并设置 Pages 项目**
+   - 默认选择 `ziliudi/bianxinblog` 即可部署官方仓库。
+   - 如需部署魔改版，选择“使用魔改版仓库”，填写完整 GitHub 仓库地址，例如 `https://github.com/你的用户名/你的仓库名`。自定义仓库当前按 `main` 分支部署，并应包含 XinBlog 所需的构建脚本、`db/config.sql`、`db/users.sql`、`db/posts.sql` 及兼容的 Pages Worker 代码。
+   - 填写 Pages 项目名称；如果要更新已有项目，也可以从已有项目列表中选择。
+
+5. **开始部署并检查结果**
+   - 点击“开始一键部署”，确认操作后等待工具逐项创建或复用资源、初始化数据库、配置 Pages。
+   - 工具会创建或复用以下 D1 数据库：`myblog-config`、`myblog-users`、`myblog-posts`；创建或复用 R2 存储桶：`xinblogmedia`。
+   - 随后配置 Pages 的 GitHub 源码、构建设置和运行时绑定，并触发所选仓库 `main` 分支的构建。工具配置的构建命令为 `npm run build:pages`，输出目录为 `dist`。
+   - “已触发构建”不代表构建已经成功。请进入 Cloudflare Dashboard 对应 Pages 项目的 **部署（Deployments）** 页面，确认最新部署状态为成功，再打开分配的 `*.pages.dev` 网站。
+
+### 部署前请留意
+
+- 已存在同名 D1 数据库或 R2 存储桶时，工具会复用它们，不会自动删除资源；但会对数据库执行所选源码仓库中的初始化 SQL。**对已有数据库操作前，请先备份数据**，并确认你了解 SQL 内容。
+- 默认资源名称固定为上述三个 D1 数据库和 `xinblogmedia` 存储桶。同一个 Cloudflare 账户部署多个博客实例时可能复用这些资源，请先考虑数据隔离，避免不同站点共用数据。
+- Token 仅保存在当前浏览器页面的 JavaScript 内存中，不会写入浏览器持久存储；刷新或关闭页面后即清除。请勿在不可信设备上操作。
+- XinBlog 后端使用 Cloudflare Pages Functions，随 Pages 项目一起部署，不需要额外创建一个独立的重复 Worker。
+- 如构建失败，请先在 Cloudflare Pages 的部署日志中查看具体错误，并确认 GitHub App 已获准访问所选仓库。
 
 ## 技术架构
 
