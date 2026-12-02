@@ -1,12 +1,48 @@
+import { useEffect, useState } from 'react';
 import { Box, Typography, Container, alpha, Fade, Divider } from '@mui/material';
 import { Link } from 'react-router-dom';
 import { useSiteStore } from '@/stores/siteStore';
 import { resolveSpacingConfig } from '@/utils/spacingConfig';
+import { fetchAllPosts } from '@/api/posts';
 import { APP_VERSION, SITE_NAME, SITE_HOMEPAGE_URL } from '@/config';
 
 export function Footer() {
   const { config } = useSiteStore();
   const spacing = resolveSpacingConfig(config.spacing);
+  const [firstPostDate, setFirstPostDate] = useState<Date | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    let active = true;
+    fetchAllPosts()
+      .then((posts) => {
+        if (!active || posts.length === 0) return;
+        const timestamps = posts
+          .map((post) => new Date(post.createdAt).getTime())
+          .filter((time) => Number.isFinite(time));
+        if (timestamps.length > 0) setFirstPostDate(new Date(Math.min(...timestamps)));
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const currentYear = new Date(now).getFullYear();
+  const startYear = firstPostDate?.getFullYear() ?? currentYear;
+  const yearText = startYear === currentYear ? String(currentYear) : `${startYear}-${currentYear}`;
+  const elapsedSeconds = firstPostDate
+    ? Math.max(0, Math.floor((now - firstPostDate.getTime()) / 1000))
+    : 0;
+  const days = Math.floor(elapsedSeconds / 86400);
+  const hours = Math.floor((elapsedSeconds % 86400) / 3600);
+  const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+  const seconds = elapsedSeconds % 60;
+  const blogName = config.footerBlogName || '老土日记';
+  const blogUrl = config.footerBlogUrl || (typeof window !== 'undefined' ? window.location.origin : '/');
 
   return (
     <Fade in timeout={400}>
@@ -40,7 +76,19 @@ export function Footer() {
             </Typography>
           ) : null}
           <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'break-word', maxWidth: '100%' }}>
-            © {new Date().getFullYear()} {APP_VERSION} Powered by{' '}
+            Copyright © {yearText}{' '}
+            <Box
+              component="a"
+              href={blogUrl}
+              sx={{
+                color: (theme) => alpha(theme.palette.primary.main, 0.8),
+                textDecoration: 'none',
+                '&:hover': { color: (theme) => theme.palette.primary.main },
+              }}
+            >
+              {blogName}
+            </Box>
+            版权所有 · {APP_VERSION} 由{' '}
             <Box
               component="a"
               href={SITE_HOMEPAGE_URL}
@@ -50,13 +98,15 @@ export function Footer() {
                 color: (theme) => alpha(theme.palette.primary.main, 0.8),
                 textDecoration: 'none',
                 fontStyle: 'italic',
-                '&:hover': {
-                  color: (theme) => theme.palette.primary.main,
-                },
+                '&:hover': { color: (theme) => theme.palette.primary.main },
               }}
             >
               {SITE_NAME}
             </Box>
+            技术驱动
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'break-word', maxWidth: '100%' }}>
+            本站已苟延残喘：{days}天 {hours}小时 {minutes}分钟 {seconds}秒
           </Typography>
           <Divider sx={{ width: '100%', my: 1, opacity: 0.5 }} />
           <Box
