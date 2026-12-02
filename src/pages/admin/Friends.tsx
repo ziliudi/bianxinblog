@@ -82,7 +82,7 @@ function AvatarField({
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [pendingDeleteMediaId, setPendingDeleteMediaId] = useState<number | null>(null);
+  const [pendingDeleteMediaId, setPendingDeleteMediaId] = useState<string | null>(null);
 
   const handleUpload = async (file: File) => {
     try {
@@ -92,7 +92,7 @@ function AvatarField({
         return;
       }
       setUploading(true);
-      const media = await uploadMedia(file.name, base64);
+      const media = await uploadMedia(file.name, base64, { folder: 'post-images' });
       onChange(media.url);
       enqueueSnackbar('头像上传成功', { variant: 'success' });
     } catch (err) {
