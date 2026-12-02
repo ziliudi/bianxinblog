@@ -5,7 +5,6 @@ import { Link, useLocation } from 'react-router-dom';
 import { MenuOpen } from '@mui/icons-material';
 import { useSiteStore } from '@/stores/siteStore';
 import { useMessageWallEnabled } from '@/hooks/useMessageWallEnabled';
-import { useChatEnabled } from '@/hooks/useChatEnabled';
 import type { NavItemConfig, NavThemeConfig } from '@/types';
 
 function isExternalUrl(url: string): boolean {
@@ -113,7 +112,6 @@ const defaultNavItems: NavItemConfig[] = [
   { id: 'nav-home', title: '首页', url: '/', color: '', openInNewTab: false },
   { id: 'nav-tags', title: '标签', url: '/tag/all', color: '', openInNewTab: false },
   { id: 'nav-message-wall', title: '留言墙', url: '/message-wall', color: '', openInNewTab: false },
-  { id: 'nav-chat', title: '聊天室', url: '/chat', color: '', openInNewTab: false },
   { id: 'nav-friends', title: '友链', url: '/friends', color: '', openInNewTab: false },
   { id: 'nav-about', title: '关于', url: '/about', color: '', openInNewTab: false },
   { id: 'nav-profile', title: '个人中心', url: '/profile', color: '', openInNewTab: false },
@@ -243,13 +241,12 @@ export function NavLinks({ items, forceMobile, navTheme }: NavLinksProps) {
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const { config } = useSiteStore();
   const messageWallEnabled = useMessageWallEnabled();
-  const chatEnabled = useChatEnabled();
   const fallbackItems = config.friends?.enabled
     ? defaultNavItems
     : defaultNavItems.filter((item) => item.url !== '/friends');
   // 留言墙功能关闭时不显示对应导航入口（自定义与默认导航都过滤）
   const displayItems = (items.length > 0 ? items : fallbackItems).filter(
-    (item) => (messageWallEnabled || item.url !== '/message-wall') && (chatEnabled || item.url !== '/chat')
+    (item) => messageWallEnabled || item.url !== '/message-wall'
   );
   const isLg = useMediaQuery(theme.breakpoints.up('lg'));
 
