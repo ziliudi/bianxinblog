@@ -5,7 +5,6 @@ import { useSiteStore } from '@/stores/siteStore';
 import { useAuthStore } from '@/stores/authStore';
 import { isContentAdmin } from '@/utils/permission';
 import { useMessageWallEnabled } from '@/hooks/useMessageWallEnabled';
-import { useChatEnabled } from '@/hooks/useChatEnabled';
 import { builtinNavItems, type BuiltinNavItem } from '@/components/Frame/navItems';
 
 /** 顶部栏使用的导航项：在内置项基础上可携带图标与自定义颜色 */
@@ -23,7 +22,6 @@ export function useBuiltinNavItems(): BuiltinNavItem[] {
   const { config } = useSiteStore();
   const { user } = useAuthStore();
   const messageWallEnabled = useMessageWallEnabled();
-  const chatEnabled = useChatEnabled();
   // AI 助手入口仅「管理员/站主」可见，与侧边栏一致
   const agentEnabled = config.agentEnabled === true && isContentAdmin(user?.role);
 
@@ -33,11 +31,10 @@ export function useBuiltinNavItems(): BuiltinNavItem[] {
         if (item.path === '/friends' && !config.friends?.enabled) return false;
         if (item.path === '/music' && !config.music?.showPage) return false;
         if (item.path === '/message-wall' && !messageWallEnabled) return false;
-        if (item.path === '/chat' && !chatEnabled) return false;
         if (item.path === '/agent' && !agentEnabled) return false;
         return true;
       }),
-    [config.friends?.enabled, config.music?.showPage, messageWallEnabled, chatEnabled, agentEnabled]
+    [config.friends?.enabled, config.music?.showPage, messageWallEnabled, agentEnabled]
   );
 }
 
