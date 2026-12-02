@@ -74,18 +74,37 @@ function parseBloggerXml(xml: string): BackupPost[] {
 
 async function localizeExternalImages(post: BackupPost): Promise<BackupPost> {
   const urls = new Set<string>();
-  const urlPattern = /https?:\\/\\/[^"'\\s<>),]+/gi;
-  for (const match of post.content.match(urlPattern) || []) {
-    if (!match.includes('/api/v1/media/')) urls.add(match.replace(/[),]+$/, ''));
+  const imageTags = post.content.match(/<(?:img|source)\\b[^>]*>/gi) || [];
+  for (const tag of imageTags) {
+    const attrs = tag.match(/(?:src|data-src|data-original|srcset)\\s*=\\s*["']([^"']+)["']/gi) || [];
+    for (const attr of attrs) {
+      const value = attr.slice(attr.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '');
+      for (const candidate of value.split(',')) {
+        const url = candidate.trim().split(/\\s+/)[0];
+        if (/^https?:\\/\\//i.test(url) && !url.includes('/api/v1/media/')) urls.add(url);
+      }
+    }
+  }
+  const styleUrls = post.content.match(/url\\(\\s*["']?https?:\\/\\/[^)"']+["']?\\s*\\)/gi) || [];
+  for (const style of styleUrls) {
+    const url = style.replace(/^url\\(\\s*["']?|["']?\\s*\\)$/gi, '');
+    if (!url.includes('/api/v1/media/')) urls.add(url);
+  }
+  if (post.cover_base64 && /^https?:\\/\\//i.test(post.cover_base64) && !post.cover_base64.includes('/api/v1/media/')) {
+    urls.add(post.cover_base64);
   }
   const replacements = new Map<string, string>();
   for (const url of urls) {
-    const result = await apiPost<{ url: string }>('/api/v1/admin/posts/import-image', { url });
-    if (result.code === 0 && result.data?.url) replacements.set(url, result.data.url);
+    try {
+      const result = await apiPost<{ url: string }>('/api/v1/admin/posts/import-image', { url });
+      if (result.code === 0 && result.data?.url) replacements.set(url, result.data.url);
+    } catch {
+      // 下载失败时保留原始链接，避免丢失文章图片。
+    }
   }
   let content = post.content;
   for (const [original, local] of replacements) content = content.split(original).join(local);
-  const cover = post.cover_base64 && replacements.get(post.cover_base64) ? replacements.get(post.cover_base64) : post.cover_base64;
+  const cover = post.cover_base64 && replacements.has(post.cover_base64) ? replacements.get(post.cover_base64) : post.cover_base64;
   return { ...post, content, cover_base64: cover };
 }
 
