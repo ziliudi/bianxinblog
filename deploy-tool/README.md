@@ -29,10 +29,10 @@ npm run build
 
 需要在目标账户范围授予：
 
-- Pages: Write
-- D1: Edit / Write
-- Workers Scripts: Write（按部署者要求保留；当前博客后端是 Pages Worker，随 Pages 部署，不另建重复 Worker）
-- Workers R2 Storage: Write
+- Pages: Read + Write
+- D1: Read + Edit / Write
+- Workers Scripts: Read + Write（按部署者要求保留；当前博客后端是 Pages Worker，随 Pages 部署，不另建重复 Worker）
+- Workers R2 Storage: Read + Write
 - Account Settings: Read
 - Memberships: Read（用于读取当前用户可访问的账户列表）
 
