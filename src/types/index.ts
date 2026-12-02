@@ -259,6 +259,9 @@ export interface SiteConfig {
   music?: MusicPlayerConfig;
   postLayout?: 'grid' | 'list' | 'magazine';
   footerText?: string;
+  /** 页脚博客名称及其链接地址 */
+  footerBlogName?: string;
+  footerBlogUrl?: string;
   lazyLoadMedia?: boolean;
   enableLatex?: boolean;
   disableSmoothScroll?: boolean;
