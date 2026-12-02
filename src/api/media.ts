@@ -47,6 +47,7 @@ async function uploadChunks(name: string, pureBase64: string, mimeType: string, 
     chunkCount,
     width: options?.width,
     height: options?.height,
+    folder: options?.folder || 'post-images',
   });
   if (initRes.code !== 0 || !initRes.data?.id) {
     throw new Error(initRes.msg || '初始化分片上传失败');
@@ -91,7 +92,7 @@ export async function deleteMedia(id: string): Promise<boolean> {
 }
 
 export function getMediaUrl(id: number | string): string {
-  return `${API_BASE}/api/v1/media/${id}`;
+  return `${API_BASE}/api/v1/media/${String(id).split('/').map(encodeURIComponent).join('/')}`;
 }
 
 export function isMediaUrl(src: string | undefined): boolean {
