@@ -1553,6 +1553,97 @@ async function listAdminTags(request, env, user) {
   return jsonResponse(0, { list: tags.results || [], total: countRow.c, page, limit });
 }
 
+async function exportPostBackup(request, env, user) {
+  const posts = await env.DB_POSTS.prepare(
+    'SELECT id, title, slug, excerpt, content, cover_base64, status, views, reading_time, created_at, updated_at FROM posts ORDER BY created_at ASC'
+  ).all();
+  const tags = await env.DB_POSTS.prepare('SELECT id, name, slug, color FROM tags ORDER BY id ASC').all();
+  const postTags = await env.DB_POSTS.prepare('SELECT post_id, tag_id FROM post_tags').all();
+  return jsonResponse(0, {
+    format: 'xinblog-backup',
+    version: 1,
+    exportedAt: now(),
+    posts: posts.results || [],
+    tags: tags.results || [],
+    postTags: postTags.results || [],
+  });
+}
+
+async function importPostBackup(request, env, user) {
+  const body = await request.json();
+  const items = Array.isArray(body.posts) ? body.posts : [];
+  if (!items.length) return jsonResponse(400, null, '备份中没有文章');
+  if (items.length > 500) return jsonResponse(400, null, '单次最多导入 500 篇文章，请拆分文件');
+  let imported = 0;
+  let skipped = 0;
+  const errors = [];
+  for (const item of items) {
+    const title = String(item.title || '').trim();
+    const content = String(item.content || '');
+    if (!title || !content) { skipped++; continue; }
+    let slug = String(item.slug || '').trim() || slugify(title) || `post-${Date.now()}-${imported}`;
+    const exists = await env.DB_POSTS.prepare('SELECT id FROM posts WHERE slug = ?').bind(slug).first();
+    if (exists) { skipped++; continue; }
+    const time = now();
+    const createdAt = item.created_at && !Number.isNaN(Date.parse(item.created_at)) ? new Date(item.created_at).toISOString() : time;
+    const updatedAt = item.updated_at && !Number.isNaN(Date.parse(item.updated_at)) ? new Date(item.updated_at).toISOString() : createdAt;
+    try {
+      const result = await env.DB_POSTS.prepare(
+        'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, reading_time, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).bind(title, slug, String(item.excerpt || content.slice(0, 160)), content, item.cover || item.cover_base64 || null, user.id, item.status === 'draft' ? 'draft' : 'published', readingTime(content), createdAt, updatedAt).run();
+      const postId = result.meta ? result.meta.last_row_id : null;
+      const tagNames = Array.isArray(item.tags) ? item.tags.map((tag) => typeof tag === 'string' ? tag : tag.name).filter(Boolean) : [];
+      const tags = await findOrCreateTags(env, tagNames);
+      for (const tag of tags) {
+        await env.DB_POSTS.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(postId, tag.id).run();
+      }
+      imported++;
+    } catch (error) {
+      errors.push({ title, message: String(error.message || error).slice(0, 160) });
+      skipped++;
+    }
+  }
+  return jsonResponse(0, { imported, skipped, errors: errors.slice(0, 30) }, '导入处理完成');
+}
+
+async function importExternalImage(request, env, user) {
+  const body = await request.json();
+  let target;
+  try { target = new URL(String(body.url || '')); } catch { return jsonResponse(400, null, '图片地址无效'); }
+  const blockedHost = (host) => {
+    const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+    return !h || h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') ||
+      h === 'metadata.google.internal' || h === 'metadata' ||
+      /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2\d|3[01])\.)/.test(h) ||
+      h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:');
+  };
+  if (!['http:', 'https:'].includes(target.protocol) || blockedHost(target.hostname)) return jsonResponse(400, null, '不允许访问该图片地址');
+  let response;
+  for (let i = 0; i < 4; i++) {
+    response = await fetch(target.href, { redirect: 'manual', headers: { 'User-Agent': 'XinBlog-Importer/1.0' } });
+    if (![301, 302, 303, 307, 308].includes(response.status)) break;
+    const location = response.headers.get('Location');
+    if (!location || i === 3) return jsonResponse(400, null, '图片重定向次数过多');
+    target = new URL(location, target);
+    if (!['http:', 'https:'].includes(target.protocol) || blockedHost(target.hostname)) return jsonResponse(400, null, '图片重定向目标不安全');
+  }
+  if (!response || !response.ok) return jsonResponse(502, null, '原图片无法下载');
+  const type = (response.headers.get('content-type') || '').split(';')[0].toLowerCase();
+  if (!type.startsWith('image/')) return jsonResponse(400, null, '链接返回的不是图片');
+  const length = Number(response.headers.get('content-length') || 0);
+  if (length > 8 * 1024 * 1024) return jsonResponse(413, null, '图片超过 8MB 限制');
+  const data = await response.arrayBuffer();
+  if (data.byteLength > 8 * 1024 * 1024) return jsonResponse(413, null, '图片超过 8MB 限制');
+  const bucket = getMediaBucket(env);
+  if (!bucket) return jsonResponse(500, null, 'MEDIA_BUCKET 未配置', 500);
+  await ensureMediaFolders(bucket);
+  const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif', 'image/svg+xml': 'svg' })[type];
+  if (!ext) return jsonResponse(400, null, '暂不支持该图片格式');
+  const key = `post-images/${crypto.randomUUID()}-import.${ext}`;
+  await bucket.put(key, data, { httpMetadata: { contentType: type, cacheControl: 'public, max-age=31536000, immutable' } });
+  return jsonResponse(0, { key, url: mediaUrl(key) }, '图片已保存');
+}
+
 async function createPost(request, env, user) {
   const body = await request.json();
   const title = String(body.title || '').trim();
@@ -7846,6 +7937,10 @@ export default {
 
       // 管理接口
       if (method === 'GET' && path === '/api/v1/admin/dashboard') return await requireAdmin(request, env, getDashboard);
+      // 博文备份与导入
+      if (method === 'GET' && path === '/api/v1/admin/posts/backup') return await requireSuperAdmin(request, env, exportPostBackup);
+      if (method === 'POST' && path === '/api/v1/admin/posts/import') return await requireSuperAdmin(request, env, importPostBackup);
+      if (method === 'POST' && path === '/api/v1/admin/posts/import-image') return await requireSuperAdmin(request, env, importExternalImage);
       // 文章：管理员可写/可改/可发布，仅站主可删除
       if (method === 'GET' && path === '/api/v1/admin/posts') return await requireAdmin(request, env, listAdminPosts);
       if (method === 'GET' && path.startsWith('/api/v1/admin/posts/')) return await requireAdmin(request, env, getAdminPost);
