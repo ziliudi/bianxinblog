@@ -1980,6 +1980,26 @@ async function uploadMedia(request, env, user) {
   return jsonResponse(0, { id: key, url: mediaUrl(key), size: bytes.byteLength }, '上传成功');
 }
 
+async function uploadUserAvatar(request, env, user) {
+  const bucket = getMediaBucket(env);
+  await ensureMediaFolders(bucket);
+  const body = await request.json();
+  const raw = String(body.base64 || '');
+  const match = raw.match(/^data:(image\/[^;]+);base64,/i);
+  const mimeType = match ? match[1] : String(body.mimeType || 'image/jpeg');
+  const base64 = raw.includes(',') ? raw.split(',')[1] : raw;
+  if (!base64 || !mimeType.startsWith('image/')) return jsonResponse(400, null, '头像图片数据无效');
+  const bytes = decodeMediaBase64(base64);
+  if (bytes.byteLength > 2 * 1024 * 1024) return jsonResponse(413, null, '头像不能超过 2MB');
+  const name = 'avatar-' + String(user.id) + '-' + crypto.randomUUID() + (mimeType === 'image/png' ? '.png' : '.jpg');
+  const key = 'post-images/' + name;
+  await bucket.put(key, bytes, {
+    httpMetadata: { contentType: mimeType, cacheControl: 'public, max-age=31536000, immutable' },
+    customMetadata: { name: name, mimeType: mimeType, uploadedBy: String(user.id), category: 'user-avatar' },
+  });
+  return jsonResponse(0, { id: key, url: mediaUrl(key), size: bytes.byteLength }, '头像上传成功');
+}
+
 async function initMediaUpload(request, env, user) {
   const bucket = getMediaBucket(env);
   await ensureMediaFolders(bucket);
@@ -7868,6 +7888,8 @@ export default {
       if (method === 'GET' && path === '/api/v1/admin/users') return await requireSuperAdmin(request, env, listAdminUsers);
       if (method === 'PATCH' && path.startsWith('/api/v1/admin/users/')) return await requireSuperAdmin(request, env, updateAdminUser);
       if (method === 'DELETE' && path.match(/^\/api\/v1\/admin\/users\/\d+$/)) return await requireSuperAdmin(request, env, deleteAdminUser);
+
+      if (method === 'POST' && path === '/api/v1/user/avatar/upload') return await requireAuth(request, env, uploadUserAvatar);
 
       // 友链管理：管理员可增/改，仅站主可删
       if (method === 'GET' && path === '/api/v1/admin/friends') return await requireAdmin(request, env, listAdminFriends);
