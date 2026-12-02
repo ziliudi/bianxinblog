@@ -1,5 +1,25 @@
-# XinBlog
+# Bianxinblog
 
+> Bianxinblog 是基于 [XinBlog 原项目](https://github.com/xiao-xin8/XinBlog) 修改和整理的 Cloudflare Pages 个人博客项目。保留原项目的核心博客能力与 Cloudflare 全栈部署思路，并根据本项目的实际代码和资源绑定方式进行了调整。
+
+- **在线示例站点**：[https://bianxinblog.pages.dev](https://bianxinblog.pages.dev)
+- **一键部署工具**：[https://bianxindeploy.pages.dev](https://bianxindeploy.pages.dev)
+- **本项目源码**：[https://github.com/ziliudi/bianxinblog](https://github.com/ziliudi/bianxinblog)
+- **上游原项目 XinBlog**：[https://github.com/xiao-xin8/XinBlog](https://github.com/xiao-xin8/XinBlog)
+
+## 项目来源与修改说明
+
+本项目并非从零独立开发，而是以 [XinBlog](https://github.com/xiao-xin8/XinBlog) 为基础进行二次修改。原项目提供了博客前端、文章与站点管理、账号权限、主题配置及 Cloudflare Pages 运行架构；Bianxinblog 在此基础上，结合自身部署目标和实际代码进行了功能取舍、资源调整与维护。
+
+主要调整包括：
+
+- **沿用并调整博客基础架构**：保留 React、TypeScript、Vite 前端，以及 Cloudflare Pages 静态站点和 Pages Worker（`public/_worker.js`）提供后端 API 的整体方式。
+- **按本项目划分 D1 数据**：使用 `DB_CONFIG`、`DB_USERS`、`DB_POSTS` 三个 D1 绑定，分别承载站点配置、用户和文章相关数据。
+- **媒体文件使用 R2**：媒体对象通过 `MEDIA_BUCKET` 绑定到 Cloudflare R2 存储，不将媒体文件存储职责改回 D1。
+- **移除聊天功能**：本项目不包含 XinBlog 原项目中的聊天室及相关聊天服务，不应将原项目的 CHAT/独立聊天服务配置套用到 Bianxinblog。
+- **部署配置以本仓库为准**：配套部署工具针对 Bianxinblog 的目录、SQL 初始化文件和 Cloudflare 资源绑定进行了适配。部署时请使用本项目提供的部署工具，不要直接照搬上游项目的资源绑定名称或聊天服务配置。
+
+感谢 [XinBlog 原项目](https://github.com/xiao-xin8/XinBlog) 的开源工作。本项目的修改以当前仓库代码为准；上游项目后续的功能或配置变化，不代表会自动同步到本项目。
 XinBlog 是一个基于 Cloudflare 平台构建的开源个人博客系统，提供文章管理、评论互动、主题外观配置、媒体管理和 AI 写作辅助等功能。
 
 ## 功能特性
