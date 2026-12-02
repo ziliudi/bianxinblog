@@ -4,7 +4,7 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 const MAX_MEDIA_CHUNK_SIZE = 80 * 1024; // 80KB base64 per chunk, matching backend limit
 
 export interface UploadMediaResult {
-  id: number;
+  id: string;
   url: string;
   size: number;
 }
@@ -12,6 +12,7 @@ export interface UploadMediaResult {
 export interface UploadMediaOptions {
   width?: number;
   height?: number;
+  folder?: 'site-icons' | 'backgrounds' | 'post-images';
 }
 
 function parseBase64(base64: string): { mimeType: string; pureBase64: string; size: number } {
@@ -28,6 +29,7 @@ async function uploadSingle(name: string, pureBase64: string, mimeType: string, 
     base64: pureBase64,
     width: options?.width,
     height: options?.height,
+    folder: options?.folder || 'post-images',
   });
   if (res.code !== 0 || !res.data) {
     throw new Error(res.msg || '图片上传失败');
@@ -38,7 +40,7 @@ async function uploadSingle(name: string, pureBase64: string, mimeType: string, 
 async function uploadChunks(name: string, pureBase64: string, mimeType: string, size: number, options?: UploadMediaOptions): Promise<UploadMediaResult> {
   const chunkCount = Math.ceil(pureBase64.length / MAX_MEDIA_CHUNK_SIZE);
 
-  const initRes = await apiPost<{ id: number }>('/api/v1/admin/media/init', {
+  const initRes = await apiPost<{ id: string }>('/api/v1/admin/media/init', {
     name,
     mimeType,
     size,
@@ -83,8 +85,8 @@ export async function uploadMedia(name: string, base64: string, options?: Upload
   return uploadChunks(finalName, pureBase64, mimeType, size, options);
 }
 
-export async function deleteMedia(id: number): Promise<boolean> {
-  const res = await apiDelete<unknown>(`/api/v1/admin/media/${id}`);
+export async function deleteMedia(id: string): Promise<boolean> {
+  const res = await apiDelete<unknown>(`/api/v1/admin/media/${encodeURIComponent(id)}`);
   return res.code === 0;
 }
 
@@ -97,8 +99,9 @@ export function isMediaUrl(src: string | undefined): boolean {
   return src.startsWith('/api/v1/media/') || src.startsWith(`${API_BASE}/api/v1/media/`);
 }
 
-export function extractMediaId(src: string | undefined): number | null {
+export function extractMediaId(src: string | undefined): string | null {
   if (!src) return null;
-  const match = src.match(/\/api\/v1\/media\/(\d+)/);
-  return match ? parseInt(match[1], 10) : null;
+  const match = src.match(/\\/api\\/v1\\/media\\/(.+)$/);
+  if (!match) return null;
+  try { return decodeURIComponent(match[1]); } catch { return match[1]; }
 }
