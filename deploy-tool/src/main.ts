@@ -44,7 +44,7 @@ app.innerHTML = `
       <div class="permission-box">
         <strong>Token 所需权限</strong>
         <div class="permission-grid">
-          <span>Pages · Write</span><span>D1 · Edit / Write</span><span>Workers Scripts · Write</span><span>Workers R2 Storage · Write</span><span>Account Settings · Read</span><span>Memberships · Read</span>
+          <span>Pages · Read + Write</span><span>D1 · Read + Edit/Write</span><span>Workers Scripts · Read + Write</span><span>Workers R2 Storage · Read + Write</span><span>Account Settings · Read</span><span>Memberships · Read</span>
         </div>
         <p>请将账户资源范围限定为需要部署的 Cloudflare 账户。Workers Scripts 权限按你的要求列出；当前 XinBlog 采用 Pages Functions，实际脚本随 Pages 一起部署，不会额外创建重复的独立 Worker。</p>
       </div>
