@@ -6413,61 +6413,6 @@ const UNDO_MAP = {
       return { ok: true, message: '已恢复站点信息' };
     },
   },
-    snapshot: () => null,
-    after: (result) => ({ key: result && result.room_key }),
-    restore: async (env, log) => {
-      const key = (safeParse(log.after_data) || {}).key;
-      if (!key) return { ok: false, error: '缺少新房间 key' };
-      await ensureChatRoomTables(env);
-      const db = getConfigDb(env);
-    },
-  },
-    snapshot: async (env, args) => {
-      await ensureChatRoomTables(env);
-      const db = getConfigDb(env);
-      const key = String(args.key || '');
-      if (!key) return null;
-      if (!room) return null;
-      return { room, members: members.results || [] };
-    },
-    after: null,
-    restore: async (env, log) => {
-      const before = safeParse(log.before_data);
-      const db = getConfigDb(env);
-      const r = before.room;
-      await db.prepare(
-      )
-        .bind(r.name, r.description, r.cover, r.max_users, r.enabled, now(), r.room_key)
-        .run();
-      for (const m of before.members || []) {
-          .bind(m.room_key, m.user_id, m.username, m.added_at)
-          .run();
-      }
-    },
-  },
-    snapshot: async (env, args) => {
-      await ensureChatRoomTables(env);
-      const db = getConfigDb(env);
-      const key = String(args.key || '');
-      if (!key) return null;
-      if (!room) return null;
-      return { room, members: members.results || [] };
-    },
-    after: null,
-    restore: async (env, log) => {
-      const before = safeParse(log.before_data);
-      const db = getConfigDb(env);
-      const r = before.room;
-      await db.prepare(
-      )
-        .bind(r.room_key, r.name, r.description, r.cover, r.max_users, r.enabled, r.created_by, r.created_at, now())
-        .run();
-      for (const m of before.members || []) {
-          .bind(m.room_key, m.user_id, m.username, m.added_at)
-          .run();
-      }
-    },
-  },
 };
 
 // 写操作执行完成后的结果文案（用于结果卡展示）
@@ -6740,6 +6685,10 @@ async function deleteUndoLog(request, env, user) {
 async function doWriteSkill(meta, args, ctx) {
   let body = {};
   for (const f of meta.params || []) if (args[f] !== undefined) body[f] = args[f];
+  if (body.maxUsers !== undefined && body.max_users === undefined) {
+    body.max_users = body.maxUsers;
+    delete body.maxUsers;
+  }
   // 站点配置类：updateSettings 期望 body.site 承载站点字段（协议/简介等）
   if (meta.wrapSite) body = { site: body };
   let path = '';
@@ -8005,7 +7954,6 @@ export default {
       if (method === 'GET' && path === '/api/v1/settings/message-wall') return await getMessageWallSettings(request, env);
       if (method === 'GET' && path === '/api/v1/settings/agent') return await getAgentSettings(request, env);
 
-      // 自定义聊天房：当前登录用户可见的房间列表
 
       // 留言墙公开接口
       if (method === 'GET' && path === '/api/v1/messages/my') return await requireAuth(request, env, listMyMessages);
@@ -8052,11 +8000,9 @@ export default {
       // 留言墙设置：管理页可读，仅站主可改
       if (method === 'GET' && path === '/api/v1/admin/settings/message-wall') return await requireAdmin(request, env, getMessageWallSettings);
       if (method === 'PATCH' && path === '/api/v1/admin/settings/message-wall') return await requireSuperAdmin(request, env, updateMessageWallSettings);
-      // 自定义房间管理：管理员可增/改/列表/搜索成员，仅站主可删
       if (method === 'GET' && path.match(/^\/api\/v1\/admin\/chat\/rooms\/[^/]+\/members$/)) return await requireAdmin(request, env, getAdminChatRoomMembers);
       if (method === 'PATCH' && path.match(/^\/api\/v1\/admin\/chat\/rooms\/[^/]+$/)) return await requireAdmin(request, env, updateChatRoom);
       if (method === 'DELETE' && path.match(/^\/api\/v1\/admin\/chat\/rooms\/[^/]+$/)) return await requireSuperAdmin(request, env, deleteChatRoom);
-      // 聊天 DO 数据（存储于聊天 Worker 的 Durable Object，独立于博客媒体库）
       if (method === 'GET' && path.match(/^\/api\/v1\/admin\/chat\/do\/media\/[^/]+$/)) return await requireAdmin(request, env, adminListChatMedia);
       if (method === 'DELETE' && path.match(/^\/api\/v1\/admin\/chat\/do\/media\/[^/]+\/[^/]+$/)) return await requireAdmin(request, env, adminDeleteChatMedia);
       // 留言墙管理：管理员可审阅/同意/隐藏，仅站主可删除
