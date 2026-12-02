@@ -74,23 +74,23 @@ function parseBloggerXml(xml: string): BackupPost[] {
 
 async function localizeExternalImages(post: BackupPost): Promise<BackupPost> {
   const urls = new Set<string>();
-  const imageTags = post.content.match(/<(?:img|source)\\b[^>]*>/gi) || [];
+  const imageTags = post.content.match(/<(?:img|source)\b[^>]*>/gi) || [];
   for (const tag of imageTags) {
-    const attrs = tag.match(/(?:src|data-src|data-original|srcset)\\s*=\\s*["']([^"']+)["']/gi) || [];
+    const attrs = tag.match(/(?:src|data-src|data-original|srcset)\s*=\s*["']([^"']+)["']/gi) || [];
     for (const attr of attrs) {
       const value = attr.slice(attr.indexOf('=') + 1).trim().replace(/^["']|["']$/g, '');
       for (const candidate of value.split(',')) {
-        const url = candidate.trim().split(/\\s+/)[0];
-        if (/^https?:\\/\\//i.test(url) && !url.includes('/api/v1/media/')) urls.add(url);
+        const url = candidate.trim().split(/\s+/)[0];
+        if (/^https?:\/\//i.test(url) && !url.includes('/api/v1/media/')) urls.add(url);
       }
     }
   }
-  const styleUrls = post.content.match(/url\\(\\s*["']?https?:\\/\\/[^)"']+["']?\\s*\\)/gi) || [];
+  const styleUrls = post.content.match(/url\(\s*["']?https?:\/\/[^)"']+["']?\s*\)/gi) || [];
   for (const style of styleUrls) {
-    const url = style.replace(/^url\\(\\s*["']?|["']?\\s*\\)$/gi, '');
+    const url = style.replace(/^url\(\s*["']?|["']?\s*\)$/gi, '');
     if (!url.includes('/api/v1/media/')) urls.add(url);
   }
-  if (post.cover_base64 && /^https?:\\/\\//i.test(post.cover_base64) && !post.cover_base64.includes('/api/v1/media/')) {
+  if (post.cover_base64 && /^https?:\/\//i.test(post.cover_base64) && !post.cover_base64.includes('/api/v1/media/')) {
     urls.add(post.cover_base64);
   }
   const replacements = new Map<string, string>();
@@ -217,7 +217,7 @@ export function AdvancedSettings() {
       for (let index = 0; index < posts.length; index++) {
         setBackupProgress(`正在处理图片与文章：${index + 1}/${posts.length}`);
         const after = await localizeExternalImages(posts[index]);
-        const remaining = after.content.match(/https?:\\/\\/[^"'\\s<>),]+/gi) || [];
+        const remaining = after.content.match(/https?:\/\/[^"'\s<>),]+/gi) || [];
         imageFailures += remaining.filter((url) => !url.includes('/api/v1/media/')).length;
         prepared.push(after);
       }
