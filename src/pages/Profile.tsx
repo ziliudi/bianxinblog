@@ -22,6 +22,7 @@ import { fetchUserProfile, updateUserProfile, changePassword } from '@/api/user'
 import { Loading } from '@/components/Common/Loading';
 import type { UserProfile } from '@/api/user';
 import { useSnackbar } from 'notistack';
+import { uploadUserAvatar } from '@/api/media';
 import { useNavigate } from 'react-router-dom';
 
 const MAX_AVATAR_SIZE = 30 * 1024;
@@ -129,10 +130,13 @@ export function Profile() {
         return;
       }
       setAvatarLoading(true);
-      setProfile((prev) => ({ ...prev, avatar: base64 }));
+      const uploaded = await uploadUserAvatar(base64);
+      setProfile((prev) => ({ ...prev, avatar: uploaded.url }));
       setMessage(null);
-    } catch {
-      setMessage({ type: 'error', text: '头像处理失败' });
+    } catch (err) {
+      setMessage({ type: 'error', text: err instanceof Error ? err.message : '头像处理失败' });
+    } finally {
+      setAvatarLoading(false);
     }
   };
 
