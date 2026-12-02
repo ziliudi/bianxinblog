@@ -70,6 +70,8 @@ const defaultConfig: SiteConfig = {
   language: 'zh-CN',
   postLayout: 'grid',
   footerText: '',
+  footerBlogName: '老土日记',
+  footerBlogUrl: '',
   lazyLoadMedia: false,
   enableLatex: false,
   disableSmoothScroll: false,
