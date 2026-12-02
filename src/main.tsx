@@ -4,6 +4,20 @@ import { SnackbarProvider } from 'notistack';
 import { ErrorBoundary } from '@/components/Common/ErrorBoundary';
 import App from './App.tsx';
 
+const CHUNK_RELOAD_KEY = 'bianxinblog-chunk-reload-at';
+window.addEventListener('vite:preloadError', (event) => {
+  const now = Date.now();
+  try {
+    const previous = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+    if (now - previous < 60_000) return;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
+  } catch {
+    // Storage may be unavailable in private browsing; still attempt one reload.
+  }
+  event.preventDefault();
+  window.location.reload();
+});
+
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
     navigator.serviceWorker
