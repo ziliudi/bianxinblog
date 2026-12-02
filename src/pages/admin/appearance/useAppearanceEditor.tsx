@@ -263,6 +263,8 @@ export function useAppearanceEditor() {
   const [shareDescription, setShareDescription] = useState(site.config.shareDescription || '');
   const [shareImage, setShareImage] = useState(site.config.shareImage || '');
   const [footerText, setFooterText] = useState(site.config.footerText || '');
+  const [footerBlogName, setFooterBlogName] = useState(site.config.footerBlogName || '老土日记');
+  const [footerBlogUrl, setFooterBlogUrl] = useState(site.config.footerBlogUrl || '');
   const [logo, setLogo] = useState(site.config.logo || '');
   const [favicon, setFavicon] = useState(site.config.favicon || '');
   const [backgroundImage, setBackgroundImage] = useState(site.config.backgroundImage || '');
@@ -308,6 +310,8 @@ export function useAppearanceEditor() {
     setShareDescription(c.shareDescription || '');
     setShareImage(c.shareImage || '');
     setFooterText(c.footerText || '');
+    setFooterBlogName(c.footerBlogName || '老土日记');
+    setFooterBlogUrl(c.footerBlogUrl || '');
     setLogo(c.logo || '');
     setFavicon(c.favicon || '');
     setBackgroundImage(c.backgroundImage || '');
@@ -372,6 +376,8 @@ export function useAppearanceEditor() {
     if (shareDescription !== (site.config.shareDescription || '')) return true;
     if (shareImage !== (site.config.shareImage || '')) return true;
     if (footerText !== (site.config.footerText || '')) return true;
+    if (footerBlogName !== (site.config.footerBlogName || '老土日记')) return true;
+    if (footerBlogUrl !== (site.config.footerBlogUrl || '')) return true;
     if (logo !== (site.config.logo || '')) return true;
     if (favicon !== (site.config.favicon || '')) return true;
     if (backgroundImage !== (site.config.backgroundImage || '')) return true;
@@ -450,6 +456,8 @@ export function useAppearanceEditor() {
     shareDescription,
     shareImage,
     footerText,
+    footerBlogName,
+    footerBlogUrl,
     logo,
     favicon,
     heroTitle,
@@ -477,6 +485,8 @@ export function useAppearanceEditor() {
     site.config.shareDescription,
     site.config.shareImage,
     site.config.footerText,
+    site.config.footerBlogName,
+    site.config.footerBlogUrl,
     site.config.logo,
     site.config.favicon,
     site.config.backgroundImage,
@@ -608,6 +618,8 @@ export function useAppearanceEditor() {
       shareDescription,
       shareImage,
       footerText,
+      footerBlogName,
+      footerBlogUrl,
       logo,
       favicon,
       backgroundImage,
@@ -671,6 +683,8 @@ export function useAppearanceEditor() {
       setShareDescription(sc.shareDescription || '');
       setShareImage(sc.shareImage || '');
       setFooterText(sc.footerText || '');
+      setFooterBlogName(sc.footerBlogName || '老土日记');
+      setFooterBlogUrl(sc.footerBlogUrl || '');
       setLogo(sc.logo || '');
       setFavicon(sc.favicon || '');
       setBackgroundImage(sc.backgroundImage || '');
@@ -1053,6 +1067,10 @@ export function useAppearanceEditor() {
     setShareImage,
     footerText,
     setFooterText,
+    footerBlogName,
+    setFooterBlogName,
+    footerBlogUrl,
+    setFooterBlogUrl,
     logo,
     setLogo,
     favicon,
