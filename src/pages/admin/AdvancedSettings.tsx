@@ -200,7 +200,7 @@ export function AdvancedSettings() {
       } else {
         const parsed = JSON.parse(raw) as BackupPayload;
         if (!Array.isArray(parsed.posts)) throw new Error('不是有效的 XinBlog JSON 备份文件');
-        const tagMap = new Map((parsed.tags || []).map((tag) => [tag.id, tag]));
+        const tagMap = new Map((parsed.tags || []).map((tag) => [tag.id, tag] as const));
         const relations = new Map<number, string[]>();
         for (const relation of parsed.postTags || []) {
           const tag = tagMap.get(relation.tag_id);
