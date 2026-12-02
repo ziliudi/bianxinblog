@@ -31,7 +31,6 @@ const AdminComments = lazy(() => import('@/pages/admin/Comments').then((m) => ({
 const AdminFriends = lazy(() => import('@/pages/admin/Friends').then((m) => ({ default: m.AdminFriends })));
 const AdminAi = lazy(() => import('@/pages/admin/Ai').then((m) => ({ default: m.Ai })));
 const AdminMessageWall = lazy(() => import('@/pages/admin/MessageWall').then((m) => ({ default: m.AdminMessageWall })));
-const AdminChat = lazy(() => import('@/pages/admin/Chat').then((m) => ({ default: m.AdminChat })));
 const AdminThemeSettings = lazy(() => import('@/pages/admin/ThemeSettings').then((m) => ({ default: m.AdminThemeSettings })));
 const TermsEditor = lazy(() => import('@/pages/admin/TermsEditor').then((m) => ({ default: m.TermsEditor })));
 const Friends = lazy(() => import('@/pages/Friends').then((m) => ({ default: m.Friends })));
@@ -39,8 +38,6 @@ const Terms = lazy(() => import('@/pages/Terms').then((m) => ({ default: m.Terms
 const Profile = lazy(() => import('@/pages/Profile').then((m) => ({ default: m.Profile })));
 const MusicPage = lazy(() => import('@/pages/Music').then((m) => ({ default: m.MusicPage })));
 const MessageWall = lazy(() => import('@/pages/MessageWall').then((m) => ({ default: m.default })));
-const Chat = lazy(() => import('@/pages/Chat').then((m) => ({ default: m.default })));
-const ChatRoom = lazy(() => import('@/pages/ChatRoom').then((m) => ({ default: m.default })));
 const Agent = lazy(() => import('@/pages/Agent').then((m) => ({ default: m.default })));
 const AgentChat = lazy(() => import('@/pages/AgentChat').then((m) => ({ default: m.default })));
 
@@ -169,8 +166,6 @@ export const router = createBrowserRouter([
       { path: 'profile', element: <SuspensePage><Profile /></SuspensePage> },
       { path: 'music', element: <SuspensePage><MusicPage /></SuspensePage> },
       { path: 'message-wall', element: <SuspensePage><MessageWall /></SuspensePage> },
-      { path: 'chat', element: <SuspensePage><Chat /></SuspensePage> },
-      { path: 'chat/:roomKey', element: <SuspensePage><ChatRoom /></SuspensePage> },
       { path: 'agent', element: <RequireAuth><SuspensePage><Agent /></SuspensePage></RequireAuth> },
       { path: 'agent/:dialogId', element: <RequireAuth><SuspensePage><AgentChat /></SuspensePage></RequireAuth> },
       { path: 'agreement', element: <SuspensePage><Terms /></SuspensePage> },
@@ -208,7 +203,6 @@ export const router = createBrowserRouter([
       { path: 'advanced', element: <SuspensePage><RequireSuper><AdminAdvancedSettings /></RequireSuper></SuspensePage> },
       { path: 'comments', element: <SuspensePage><AdminComments /></SuspensePage> },
       { path: 'message-wall', element: <SuspensePage><AdminMessageWall /></SuspensePage> },
-      { path: 'chat', element: <SuspensePage><RequireSuper><AdminChat /></RequireSuper></SuspensePage> },
       { path: 'friends', element: <SuspensePage><AdminFriends /></SuspensePage> },
       { path: 'ai', element: <SuspensePage><RequireSuper><AdminAi /></RequireSuper></SuspensePage> },
       { path: 'themes', element: <SuspensePage><RequireSuper><AdminThemeSettings /></RequireSuper></SuspensePage> },
