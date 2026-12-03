@@ -37,7 +37,7 @@ jobs:
           SHORT_SHA="${GITHUB_SHA::7}"
           TAG="v${VERSION}-${GITHUB_RUN_NUMBER}"
           mkdir -p public
-          printf '{"version":"%s","commit":"%s","tag":"%s"}\\n' "$VERSION" "$GITHUB_SHA" "$TAG" > public/version.json
+          printf '{"version":"%s","commit":"%s","tag":"%s"}\n' "$VERSION" "$GITHUB_SHA" "$TAG" > public/version.json
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
