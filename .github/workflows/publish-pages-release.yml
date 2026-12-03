@@ -1,0 +1,69 @@
+name: Build and publish Pages release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bianxinblog-pages-release
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout BianXinBlog source
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prepare release metadata
+        id: metadata
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="v${VERSION}-${GITHUB_RUN_NUMBER}"
+          mkdir -p public
+          printf '{"version":"%s","commit":"%s","tag":"%s"}\\n' "$VERSION" "$GITHUB_SHA" "$TAG" > public/version.json
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$SHORT_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Build BianXinBlog for Cloudflare Pages
+        run: npm run build:pages
+
+      - name: Package built site
+        run: |
+          test -f dist/index.html
+          test -f dist/_worker.js
+          cd dist
+          zip -qr ../bianxinblog-pages.zip .
+
+      - name: Publish release artifact
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.metadata.outputs.tag }}
+          name: BianXinBlog ${{ steps.metadata.outputs.version }} (${{ steps.metadata.outputs.short_sha }})
+          body: |
+            BianXinBlog Pages deployment package.
+
+            Version: ${{ steps.metadata.outputs.version }}
+            Commit: ${{ github.sha }}
+
+            This release contains the prebuilt `dist/` output, including the Pages `_worker.js`.
+            BianXinDeploy downloads this artifact and deploys it with Cloudflare Pages Direct Upload.
+          files: bianxinblog-pages.zip
+          make_latest: true
