@@ -7877,11 +7877,15 @@ export default {
         if (!release) return jsonResponse(404, null, '官方仓库尚未发布可部署的 bianxinblog-pages.zip。', 404);
 
         const response = jsonResponse(0, { release }, 'ok');
-        response.headers.set('Cache-Control', 'public, max-age=0, s-maxage=600, stale-while-revalidate=3600');
+        response.headers.set('Cache-Control', 'public, max-age=600, s-maxage=600, stale-while-revalidate=3600');
         await cache.put(cacheKey, response.clone());
         return new Response(response.body, {
           status: response.status,
-          headers: { ...Object.fromEntries(response.headers), 'X-Update-Cache': 'MISS' },
+          headers: {
+            ...Object.fromEntries(response.headers),
+            'Cache-Control': 'private, no-store',
+            'X-Update-Cache': 'MISS',
+          },
         });
       } catch (error) {
         return jsonResponse(502, null, '查询 GitHub Release 时发生网络错误：' + (error?.message || String(error)), 502);
