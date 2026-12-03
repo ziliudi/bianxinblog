@@ -213,12 +213,12 @@ function BlogUpdateSettings() {
         fetch('/version.json?check=' + attemptedAt, { cache: 'no-store' }),
         fetch('/api/updates/latest', { cache: 'no-store' }),
       ]);
-      const payload = await releasesRes.json() as { release?: UpdateRelease; error?: string; status?: number; detail?: string };
-      if (!releasesRes.ok || !payload.release) {
-        const detail = payload.detail ? '（' + payload.detail.slice(0, 220) + '）' : '';
-        throw new Error((payload.error || '更新服务暂时不可用') + (payload.status ? ' HTTP ' + payload.status : '') + detail);
+      const payload = await releasesRes.json() as { code?: number; data?: { release?: UpdateRelease; status?: number; detail?: string }; msg?: string };
+      if (!releasesRes.ok || !payload.data?.release) {
+        const detail = payload.data?.detail ? '（' + payload.data.detail.slice(0, 220) + '）' : '';
+        throw new Error((payload.msg || '更新服务暂时不可用') + (payload.data?.status ? ' HTTP ' + payload.data.status : '') + detail);
       }
-      const latest = payload.release;
+      const latest = payload.data.release;
       if (!latest.body) throw new Error('Release 缺少版本提交信息，无法比较版本');
       const current = installedRes.ok ? await installedRes.json() as { commit?: string } : {};
       const latestCommit = latest.body.match(/Commit:\\s*([a-f0-9]{40})/i)?.[1];
