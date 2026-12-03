@@ -7842,6 +7842,52 @@ export default {
     const method = request.method;
     const path = url.pathname;
 
+    // GitHub Release 查询代理：使用 Cloudflare 边缘缓存，避免浏览器匿名请求触发 GitHub 60 次/小时限制。
+    if (method === 'GET' && path === '/api/updates/latest') {
+      const cache = caches.default;
+      const cacheKey = new Request(new URL('/__cache/github-releases/bianxinblog', url.origin).toString());
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        return new Response(cached.body, {
+          status: cached.status,
+          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Update-Cache': 'HIT' },
+        });
+      }
+
+      try {
+        const githubResponse = await fetch('https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=10', {
+          headers: {
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'User-Agent': 'BianXinBlog-Update-Checker',
+          },
+        });
+        if (!githubResponse.ok) {
+          const detail = await githubResponse.text();
+          return jsonResponse(502, {
+            status: githubResponse.status,
+            detail: detail.slice(0, 400),
+          }, githubResponse.status === 403
+            ? 'GitHub 暂时限制了 Release 查询，请稍后重试。'
+            : 'GitHub Release 查询失败。', 502);
+        }
+
+        const releases = await githubResponse.json();
+        const release = releases.find(item => item.assets?.some(asset => asset.name === 'bianxinblog-pages.zip'));
+        if (!release) return jsonResponse(404, null, '官方仓库尚未发布可部署的 bianxinblog-pages.zip。', 404);
+
+        const response = jsonResponse(0, { release }, 'ok');
+        response.headers.set('Cache-Control', 'public, max-age=0, s-maxage=600, stale-while-revalidate=3600');
+        await cache.put(cacheKey, response.clone());
+        return new Response(response.body, {
+          status: response.status,
+          headers: { ...Object.fromEntries(response.headers), 'X-Update-Cache': 'MISS' },
+        });
+      } catch (error) {
+        return jsonResponse(502, null, '查询 GitHub Release 时发生网络错误：' + (error?.message || String(error)), 502);
+      }
+    }
+
     const missingEnv = checkEnv(env);
     if (missingEnv.length > 0) {
       return jsonResponse(500, null, `环境变量/绑定缺失：${missingEnv.join('、')}`, 500);
