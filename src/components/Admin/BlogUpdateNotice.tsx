@@ -3,7 +3,7 @@ import { Alert, Button, Snackbar } from '@mui/material';
 import { useAuthStore } from '@/stores/authStore';
 
 type InstalledVersion = { version?: string; commit?: string };
-type GitHubRelease = { tag_name: string; name?: string; body?: string; html_url: string };
+type GitHubRelease = { tag_name: string; name?: string; body?: string; html_url: string; assets?: { name: string }[] };
 
 const RELEASES_API = 'https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=1';
 const DEPLOY_TOOL = 'https://bianxindeploy.pages.dev/';
@@ -34,7 +34,7 @@ export function BlogUpdateNotice() {
     const check = async () => {
       try {
         const [installedResponse, releasesResponse] = await Promise.all([
-          fetch('/version.json', { cache: 'no-store' }),
+          fetch('/version.json?check=' + Date.now(), { cache: 'no-store' }),
           fetch(RELEASES_API, {
             cache: 'no-store',
             headers: { Accept: 'application/vnd.github+json' },
@@ -42,7 +42,7 @@ export function BlogUpdateNotice() {
         ]);
         if (!releasesResponse.ok) return;
         const releases = (await releasesResponse.json()) as GitHubRelease[];
-        const latest = releases[0];
+        const latest = releases.find((item) => item.assets?.some((asset) => asset.name === 'bianxinblog-pages.zip'));
         if (!latest) return;
 
         let installed: InstalledVersion = {};
@@ -50,6 +50,7 @@ export function BlogUpdateNotice() {
         const latestCommit = getReleaseCommit(latest.body);
         if (!cancelled && latestCommit && latestCommit !== installed.commit) {
           setRelease(latest);
+          setDismissed(false);
         }
       } catch {
         // 网络不可用时不打扰管理员；下次打开后台时会再次检查。
@@ -57,7 +58,8 @@ export function BlogUpdateNotice() {
     };
 
     void check();
-    return () => { cancelled = true; };
+    const interval = window.setInterval(() => { void check(); }, 60 * 60 * 1000);
+    return () => { cancelled = true; window.clearInterval(interval); };
   }, [role]);
 
   if ((role !== 'admin' && role !== 'super_admin') || !release || dismissed) return null;
