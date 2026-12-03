@@ -1200,7 +1200,7 @@ export function AdminPosts() {
 
   const editorPanel = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0, gap: 2, position: 'relative', overflow: 'hidden' }}>
-      <Box ref={editorScrollBoxRef} sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', height: '100%', gap: 2, overflow: 'auto', overscrollBehavior: 'contain', pb: { xs: 10, sm: 0 } }}>
+      <Box ref={editorScrollBoxRef} sx={{ flex: '1 1 0%', minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', pb: { xs: 10, sm: 0 } }}>
       {editorLoading && (
         <Box
           sx={{
@@ -1474,8 +1474,9 @@ export function AdminPosts() {
       <Paper
         elevation={0}
         sx={{
-          flex: 1,
+          flex: '1 1 auto',
           minHeight: { xs: 320, md: 480 },
+          minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
           borderRadius: 1,
@@ -1593,7 +1594,9 @@ export function AdminPosts() {
         {/* 编辑区 */}
         <Box
           sx={{
-            flex: 1,
+            flex: '1 1 0%',
+            minHeight: 0,
+            minWidth: 0,
             display: 'flex',
             overflow: 'hidden',
           }}
@@ -1612,6 +1615,7 @@ export function AdminPosts() {
               '& .MuiOutlinedInput-root': {
                 borderRadius: 0,
                 height: '100%',
+                minHeight: 0,
                 alignItems: 'flex-start',
                 p: { xs: 1.5, sm: 2 },
                 fontFamily: editorUseCustomFont
