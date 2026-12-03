@@ -4,9 +4,14 @@ import { useAuthStore } from '@/stores/authStore';
 
 type InstalledVersion = { version?: string; commit?: string };
 type GitHubRelease = { tag_name: string; name?: string; body?: string; html_url: string; assets?: { name: string }[] };
+type UpdateApiResponse = { code?: number; data?: { release?: GitHubRelease } };
 
-const RELEASES_API = 'https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=5';
+const UPDATE_API = '/api/updates/latest';
 const DEPLOY_TOOL = 'https://bianxindeploy.pages.dev/';
+const CHECK_INTERVAL = 5 * 60 * 1000;
+const SUCCESS_COOLDOWN = 30 * 60 * 1000;
+const FAILURE_COOLDOWN = 5 * 60 * 1000;
+const LAST_CHECK_KEY = 'bianxinblog:update-check:last-at:v1';
 
 function getReleaseCommit(body = ''): string {
   return body.match(/Commit:\s*([a-f0-9]{40})/i)?.[1] || '';
@@ -22,6 +27,23 @@ function getDeployUrl(): string {
   return `${DEPLOY_TOOL}?${params.toString()}`;
 }
 
+function readLastCheck(): number {
+  try {
+    const value = Number(window.localStorage.getItem(LAST_CHECK_KEY));
+    return Number.isFinite(value) ? value : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeLastCheck(value: number): void {
+  try {
+    window.localStorage.setItem(LAST_CHECK_KEY, String(value));
+  } catch {
+    // 隐私模式或禁用存储时，仍可依赖 Worker 的边缘缓存。
+  }
+}
+
 export function BlogUpdateNotice() {
   const role = useAuthStore((state) => state.user?.role);
   const [release, setRelease] = useState<GitHubRelease | null>(null);
@@ -30,35 +52,55 @@ export function BlogUpdateNotice() {
   useEffect(() => {
     if (role !== 'admin' && role !== 'super_admin') return;
     let cancelled = false;
+    let checking = false;
 
     const check = async () => {
+      if (checking || Date.now() - readLastCheck() < SUCCESS_COOLDOWN) return;
+      checking = true;
+      // 先写入时间戳，避免多个后台标签页同时发起检查。
+      writeLastCheck(Date.now());
+
       try {
-        const [installedResponse, releasesResponse] = await Promise.all([
-          fetch('/version.json?check=' + Date.now(), { cache: 'no-store' }),
-          fetch(RELEASES_API, {
+        const [installedResponse, updateResponse] = await Promise.all([
+          fetch('/version.json', { cache: 'no-store' }),
+          fetch(UPDATE_API, {
             cache: 'no-store',
-            headers: { Accept: 'application/vnd.github+json' },
+            headers: { Accept: 'application/json' },
           }),
         ]);
-        if (!releasesResponse.ok) return;
-        const releases = (await releasesResponse.json()) as GitHubRelease[];
-        const latest = releases.find((item) => item.assets?.some((asset) => asset.name === 'bianxinblog-pages.zip'));
+
+        if (!updateResponse.ok) {
+          writeLastCheck(Date.now() - SUCCESS_COOLDOWN + FAILURE_COOLDOWN);
+          return;
+        }
+
+        const payload = (await updateResponse.json()) as UpdateApiResponse;
+        const latest = payload.data?.release;
         if (!latest) return;
 
         let installed: InstalledVersion = {};
-        if (installedResponse.ok) installed = (await installedResponse.json()) as InstalledVersion;
+        if (installedResponse.ok) {
+          installed = (await installedResponse.json()) as InstalledVersion;
+        }
+
         const latestCommit = getReleaseCommit(latest.body);
-        if (!cancelled && latestCommit && latestCommit !== installed.commit) {
-          setRelease(latest);
+        if (!cancelled && latestCommit) {
+          setRelease(latestCommit !== installed.commit ? latest : null);
         }
       } catch {
-        // 网络不可用时不打扰管理员；下次打开后台时会再次检查。
+        // 网络异常时缩短冷却时间，稍后重试；不会每次打开后台都立即请求 GitHub。
+        writeLastCheck(Date.now() - SUCCESS_COOLDOWN + FAILURE_COOLDOWN);
+      } finally {
+        checking = false;
       }
     };
 
     void check();
-    const interval = window.setInterval(() => { void check(); }, 60 * 60 * 1000);
-    return () => { cancelled = true; window.clearInterval(interval); };
+    const interval = window.setInterval(() => { void check(); }, CHECK_INTERVAL);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
   }, [role]);
 
   if ((role !== 'admin' && role !== 'super_admin') || !release || dismissedTag === release.tag_name) return null;
