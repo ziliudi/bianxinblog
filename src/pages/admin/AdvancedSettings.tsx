@@ -213,14 +213,27 @@ function BlogUpdateSettings() {
         fetch('/version.json?check=' + attemptedAt, { cache: 'no-store' }),
         fetch('/api/updates/latest', { cache: 'no-store' }),
       ]);
-      const payload = await releasesRes.json() as { code?: number; data?: { release?: UpdateRelease; status?: number; detail?: string }; msg?: string };
+      const readJson = async <T,>(response: Response, label: string): Promise<T> => {
+        const contentType = response.headers.get('content-type') || '';
+        const raw = await response.text();
+        try {
+          return JSON.parse(raw) as T;
+        } catch {
+          const preview = raw.trim().slice(0, 80).replace(/\\s+/g, ' ');
+          if (/<!doctype html|<html/i.test(raw) || contentType.includes('text/html')) {
+            throw new Error(label + '返回了网页而不是 JSON（HTTP ' + response.status + '）。这通常表示当前博客部署尚未包含版本检查 Worker，请通过 BianXinDeploy 更新博客后重试。');
+          }
+          throw new Error(label + '返回的数据格式无效（HTTP ' + response.status + '）：' + preview);
+        }
+      };
+      const payload = await readJson<{ code?: number; data?: { release?: UpdateRelease; status?: number; detail?: string }; msg?: string }>(releasesRes, '更新查询接口');
       if (!releasesRes.ok || !payload.data?.release) {
         const detail = payload.data?.detail ? '（' + payload.data.detail.slice(0, 220) + '）' : '';
         throw new Error((payload.msg || '更新服务暂时不可用') + (payload.data?.status ? ' HTTP ' + payload.data.status : '') + detail);
       }
       const latest = payload.data.release;
       if (!latest.body) throw new Error('Release 缺少版本提交信息，无法比较版本');
-      const current = installedRes.ok ? await installedRes.json() as { commit?: string } : {};
+      const current = installedRes.ok ? await readJson<{ commit?: string }>(installedRes, '当前版本信息接口') : {};
       const latestCommit = latest.body.match(/Commit:\\s*([a-f0-9]{40})/i)?.[1];
       if (!latestCommit || !current.commit) throw new Error('当前版本或最新版本信息不完整，无法安全比较');
       setRelease(latestCommit === current.commit ? null : latest);
