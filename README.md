@@ -68,56 +68,57 @@ XinBlog 是一个基于 Cloudflare 平台构建的开源个人博客系统，提
 - **协议与隐私政策**：支持 Markdown 编辑并在前台展示。
 - **PWA**：支持将站点安装到支持的设备。
 
-## 一键部署工具
+## 一键部署与版本更新
 
-可以使用在线部署工具自动将 XinBlog 部署到 Cloudflare：
-
-**部署工具网站：[https://bianxindeploy.pages.dev](https://bianxindeploy.pages.dev)**
+在线部署工具：[https://bianxindeploy.pages.dev](https://bianxindeploy.pages.dev)
 
 部署工具源码：[ziliudi/bianxindeploy](https://github.com/ziliudi/bianxindeploy)。
 
-工具默认使用本仓库 `https://github.com/ziliudi/bianxinblog` 作为博客源码；如果你使用了魔改版，也可以在工具中选择“使用魔改版仓库”，填写自己的 GitHub 仓库地址。工具会根据所选仓库下载数据库初始化 SQL，并将该仓库配置为 Cloudflare Pages 的 Git 源码。
+BianXinBlog 与 BianXinDeploy 是两个独立项目：
 
-### 使用在线工具部署
+- **BianXinBlog**：博客程序源码、版本信息、更新说明和构建发布包。
+- **BianXinDeploy**：Cloudflare Pages 资源配置、发布包下载和 Direct Upload 部署。
+- 部署工具只会下载本仓库 `ziliudi/bianxinblog` 的官方发布包，不会把部署工具仓库当作博客源码。
 
-1. **准备 Cloudflare 账号和 API Token**
-   - 登录 [Cloudflare Dashboard](https://dash.cloudflare.com/)。
-   - 创建一个具有下列权限的 API Token，并将资源范围限制在需要部署的账户：
-     - Account：Pages — Read、Edit（读写）。
-     - Account：D1 — Read、Edit（读写）。
-     - Account：Workers Scripts — Read、Edit（读写）。
-     - Account：Workers R2 Storage — Read、Edit（读写）。
-     - Account：Account Settings — Read。
-     - User：Memberships — Read。
-   - 创建后复制 Token。不要将 Token 发给他人或提交到 Git 仓库。
+### 首次部署
 
-2. **授权 Cloudflare 连接 GitHub**
-   - 在 Cloudflare Dashboard 中进入 **Workers 和 Pages → 创建应用程序 → Pages → 连接到 Git**，按页面提示连接 GitHub。
-   - 确保 Cloudflare 的 GitHub App 有权访问要部署的源码仓库。
-   - 使用默认源码时，授权 `ziliudi/bianxinblog`；使用魔改版时，授权你填写的自定义仓库。API Token 不能代替 GitHub App 的仓库授权。
+1. 在 Cloudflare 创建 API Token，按部署工具页面列出的权限配置 Pages、D1、R2 等权限。
+2. 打开 [BianXinDeploy](https://bianxindeploy.pages.dev)，粘贴 Token 并选择 Cloudflare 账户。
+3. 输入新的 Pages 项目名称，或选择已有项目。
+4. 点击「开始一键部署」。工具会复用或创建所需的 D1、R2 资源，配置博客运行时绑定，然后下载 BianXinBlog 官方构建发布包。
+5. 工具使用 Cloudflare Pages Direct Upload 上传静态文件和根目录 `_worker.js`。无需将 Cloudflare Pages 连接到 GitHub，也无需授权 Cloudflare GitHub App。
 
-3. **打开部署工具并连接账户**
-   - 访问 [https://bianxindeploy.pages.dev](https://bianxindeploy.pages.dev)。
-   - 粘贴 Cloudflare API Token，点击“验证并读取账户”，然后选择要部署到的 Cloudflare 账户。
+首次部署会创建或复用以下资源：
 
-4. **选择源码仓库并设置 Pages 项目**
-   - 默认选择 `ziliudi/bianxinblog` 即可部署官方仓库。
-   - 如需部署魔改版，选择“使用魔改版仓库”，填写完整 GitHub 仓库地址，例如 `https://github.com/你的用户名/你的仓库名`。自定义仓库当前按 `main` 分支部署，并应包含 XinBlog 所需的构建脚本、`db/config.sql`、`db/users.sql`、`db/posts.sql` 及兼容的 Pages Worker 代码。
-   - 填写 Pages 项目名称；如果要更新已有项目，也可以从已有项目列表中选择。
+- D1：`DB_CONFIG`、`DB_USERS`、`DB_POSTS`
+- R2：`MEDIA_BUCKET`
+- Workers AI：`AI`
+- 环境变量：`JWT_SECRET`
 
-5. **开始部署并检查结果**
-   - 点击“开始一键部署”，确认操作后等待工具逐项创建或复用资源、初始化数据库、配置 Pages。
-   - 工具会创建或复用以下 D1 数据库：`myblog-config`、`myblog-users`、`myblog-posts`；创建或复用 R2 存储桶：`xinblogmedia`。
-   - 随后配置 Pages 的 GitHub 源码、构建设置和运行时绑定，并触发所选仓库 `main` 分支的构建。工具配置的构建命令为 `npm run build:pages`，输出目录为 `dist`。
-   - “已触发构建”不代表构建已经成功。请进入 Cloudflare Dashboard 对应 Pages 项目的 **部署（Deployments）** 页面，确认最新部署状态为成功，再打开分配的 `*.pages.dev` 网站。
+已有项目如果存在完整资源绑定，工具会优先复用；若资源绑定不完整，会停止部署，避免擅自创建替代资源。
 
-### 部署前请留意
+### 博客版本更新
 
-- 已存在同名 D1 数据库或 R2 存储桶时，工具会复用它们，不会自动删除资源；但会对数据库执行所选源码仓库中的初始化 SQL。**对已有数据库操作前，请先备份数据**，并确认你了解 SQL 内容。
-- 默认资源名称固定为上述三个 D1 数据库和 `xinblogmedia` 存储桶。同一个 Cloudflare 账户部署多个博客实例时可能复用这些资源，请先考虑数据隔离，避免不同站点共用数据。
-- Token 仅保存在当前浏览器页面的 JavaScript 内存中，不会写入浏览器持久存储；刷新或关闭页面后即清除。请勿在不可信设备上操作。
-- XinBlog 后端使用 Cloudflare Pages Functions，随 Pages 项目一起部署，不需要额外创建一个独立的重复 Worker。
-- 如构建失败，请先在 Cloudflare Pages 的部署日志中查看具体错误，并确认 GitHub App 已获准访问所选仓库。
+每次向本仓库 `main` 分支推送源码后，GitHub Actions 会自动执行构建，并发布包含 `dist/` 和 Pages `_worker.js` 的版本包。
+
+博客后台会检查 GitHub 最新发布版本。检测到更新时，**只向管理员显示更新提示，不会自动部署**：
+
+1. 管理员登录博客后台。
+2. 看到新版本提示后，点击「前往更新」。
+3. 在 BianXinDeploy 中粘贴 Cloudflare API Token，并确认目标 Pages 项目。
+4. 管理员点击「确认更新博客」后，部署工具才会下载最新发布包并执行 Direct Upload。
+
+更新模式只替换博客程序文件和 Worker，不执行数据库初始化 SQL，不创建或删除 D1、R2，不修改现有资源绑定。文章、用户、站点配置和媒体文件会继续保留。
+
+如果博客使用自定义域名，部署工具不会从域名猜测 Pages 项目名称；管理员在更新页面从现有 Pages 项目列表中选择正确项目即可。
+
+### 安全与注意事项
+
+- Cloudflare API Token 只保存在部署页面内存中，不写入浏览器持久存储；关闭或刷新页面后清除。每次更新需要管理员重新提供 Token。
+- 不要把 Cloudflare API Token 放进博客更新链接、URL 参数或 Git 仓库。
+- Direct Upload 上传的是构建完成的文件，不是源码 ZIP。构建由 BianXinBlog 仓库的 GitHub Actions 完成。
+- 更新过程中不会清空数据库或 R2。仍建议定期备份 D1 数据库和 R2 媒体文件。
+- Direct Upload 项目与 Git 集成项目的 Cloudflare 管理方式不同。新建项目由工具创建为 Direct Upload 项目；已有 Git 集成项目会保留原有来源设置，并尝试进行手动 Direct Upload。
 
 ## 技术架构
 
