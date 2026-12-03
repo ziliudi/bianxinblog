@@ -7877,7 +7877,7 @@ export default {
         if (!release) return jsonResponse(404, null, '官方仓库尚未发布可部署的 bianxinblog-pages.zip。', 404);
 
         const response = jsonResponse(0, { release }, 'ok');
-        response.headers.set('Cache-Control', 'public, max-age=600, s-maxage=600, stale-while-revalidate=3600');
+        response.headers.set('Cache-Control', 'public, max-age=1800, s-maxage=1800, stale-while-revalidate=3600');
         await cache.put(cacheKey, response.clone());
         return new Response(response.body, {
           status: response.status,
