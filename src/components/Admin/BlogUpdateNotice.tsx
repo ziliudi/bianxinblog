@@ -25,7 +25,7 @@ function getDeployUrl(): string {
 export function BlogUpdateNotice() {
   const role = useAuthStore((state) => state.user?.role);
   const [release, setRelease] = useState<GitHubRelease | null>(null);
-  const [dismissed, setDismissed] = useState(false);
+  const [dismissedTag, setDismissedTag] = useState<string | null>(null);
 
   useEffect(() => {
     if (role !== 'admin' && role !== 'super_admin') return;
@@ -50,7 +50,6 @@ export function BlogUpdateNotice() {
         const latestCommit = getReleaseCommit(latest.body);
         if (!cancelled && latestCommit && latestCommit !== installed.commit) {
           setRelease(latest);
-          setDismissed(false);
         }
       } catch {
         // 网络不可用时不打扰管理员；下次打开后台时会再次检查。
@@ -62,7 +61,7 @@ export function BlogUpdateNotice() {
     return () => { cancelled = true; window.clearInterval(interval); };
   }, [role]);
 
-  if ((role !== 'admin' && role !== 'super_admin') || !release || dismissed) return null;
+  if ((role !== 'admin' && role !== 'super_admin') || !release || dismissedTag === release.tag_name) return null;
 
   const versionLabel = release.name || release.tag_name;
   return (
@@ -70,7 +69,7 @@ export function BlogUpdateNotice() {
       <Alert
         severity="info"
         variant="filled"
-        onClose={() => setDismissed(true)}
+        onClose={() => setDismissedTag(release.tag_name)}
         action={
           <Button
             color="inherit"
