@@ -5,7 +5,7 @@ import { useAuthStore } from '@/stores/authStore';
 type InstalledVersion = { version?: string; commit?: string };
 type GitHubRelease = { tag_name: string; name?: string; body?: string; html_url: string; assets?: { name: string }[] };
 
-const RELEASES_API = 'https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=1';
+const RELEASES_API = 'https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=5';
 const DEPLOY_TOOL = 'https://bianxindeploy.pages.dev/';
 
 function getReleaseCommit(body = ''): string {
