@@ -1,11 +1,10 @@
-interface Env {}
 const CACHE_TTL_SECONDS = 600;
 
-export const onRequestGet: PagesFunction<Env> = async ({ request }) => {
+export const onRequestGet = async ({ request }: { request: Request }) => {
   const url = new URL(request.url);
   const cacheUrl = new URL('/__edge_cache/github-releases/bianxinblog', url.origin);
   const cacheKey = new Request(cacheUrl.toString(), { method: 'GET' });
-  const edgeCache = caches.default;
+  const edgeCache = (globalThis as typeof globalThis & { caches: CacheStorage & { default: Cache } }).caches.default;
 
   const cached = await edgeCache.match(cacheKey);
   if (cached) {
@@ -26,7 +25,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request }) => {
         'X-GitHub-Api-Version': '2022-11-28',
         'User-Agent': 'BianXinBlog-Update-Checker',
       },
-      cf: { cacheTtl: CACHE_TTL_SECONDS, cacheEverything: true },
     });
 
     if (!githubResponse.ok) {
