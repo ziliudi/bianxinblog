@@ -66,6 +66,8 @@ jobs:
             Version: ${{ steps.metadata.outputs.version }}
             Commit: ${{ github.sha }}
 
+            更新说明：新增博客后台版本更新检查功能，支持每天/每周自动检查和手动检查；发现新版本后由管理员确认并跳转至 BianXinDeploy 执行更新，不会自动部署。
+
             This release contains the prebuilt `dist/` output, including the Pages `_worker.js`.
             BianXinDeploy downloads this artifact and deploys it with Cloudflare Pages Direct Upload.
           files: bianxinblog-pages.zip
