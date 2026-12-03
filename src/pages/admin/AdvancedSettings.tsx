@@ -190,6 +190,69 @@ async function localizeExternalImages(post: BackupPost): Promise<BackupPost> {
   return { ...post, content, cover_base64: cover };
 }
 
+
+type UpdateRelease = { tag_name: string; name?: string; body?: string; assets?: { name: string }[] };
+function BlogUpdateSettings() {
+  const [frequency, setFrequency] = useState<'daily' | 'weekly' | 'off'>(() => {
+    try { return JSON.parse(localStorage.getItem('bx-update-frequency') || '"daily"'); } catch { return 'daily'; }
+  });
+  const [status, setStatus] = useState<'idle' | 'checking' | 'current' | 'available' | 'error'>('idle');
+  const [release, setRelease] = useState<UpdateRelease | null>(null);
+  const [message, setMessage] = useState('');
+  const [lastCheck, setLastCheck] = useState(Number(localStorage.getItem('bx-update-last-check') || 0));
+
+  const check = async () => {
+    setStatus('checking'); setMessage('');
+    try {
+      const [installedRes, releasesRes] = await Promise.all([
+        fetch('/version.json?check=' + Date.now(), { cache: 'no-store' }),
+        fetch('https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=10', { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } }),
+      ]);
+      if (!releasesRes.ok) throw new Error('GitHub Release 查询失败：HTTP ' + releasesRes.status);
+      const releases = await releasesRes.json() as UpdateRelease[];
+      const latest = releases.find(x => x.assets?.some(a => a.name === 'bianxinblog-pages.zip'));
+      if (!latest?.body) throw new Error('没有找到包含可部署包的 Release');
+      const current = installedRes.ok ? await installedRes.json() as { commit?: string } : {};
+      const latestCommit = latest.body.match(/Commit:\\s*([a-f0-9]{40})/i)?.[1];
+      if (!latestCommit || !current.commit) throw new Error('版本信息不完整，无法安全比较');
+      const checked = Date.now(); localStorage.setItem('bx-update-last-check', String(checked)); setLastCheck(checked);
+      setRelease(latestCommit === current.commit ? null : latest);
+      setStatus(latestCommit === current.commit ? 'current' : 'available');
+    } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); setStatus('error'); }
+  };
+
+  useEffect(() => { localStorage.setItem('bx-update-frequency', JSON.stringify(frequency)); }, [frequency]);
+  useEffect(() => {
+    if (frequency === 'off') return;
+    const period = frequency === 'daily' ? 86400000 : 604800000;
+    const runIfDue = () => { const last = Number(localStorage.getItem('bx-update-last-check') || 0); if (!last || Date.now() - last >= period) void check(); };
+    runIfDue();
+    const timer = window.setInterval(runIfDue, 60000);
+    return () => window.clearInterval(timer);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frequency]);
+
+  const deploy = () => {
+    const p = new URLSearchParams({ mode: 'update', owner: 'ziliudi', repo: 'bianxinblog', branch: 'main' });
+    if (location.hostname.endsWith('.pages.dev')) p.set('project', location.hostname.slice(0, -'.pages.dev'.length));
+    window.open('https://bianxindeploy.pages.dev/?' + p, '_blank', 'noopener,noreferrer');
+  };
+  return <Box sx={{ mt: 3 }}>
+    <Divider sx={{ mb: 2 }} />
+    <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>检查更新</Typography>
+    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>自动检查只负责提醒，不会自动部署。你可以选择检查频率，也可以随时手动检查。</Typography>
+    <FormControlLabel control={<Switch checked={frequency === 'daily'} onChange={e => setFrequency(e.target.checked ? 'daily' : 'off')} />} label="每天自动检查" />
+    <FormControlLabel control={<Switch checked={frequency === 'weekly'} onChange={e => setFrequency(e.target.checked ? 'weekly' : 'off')} />} label="每周自动检查" />
+    <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mt: 1 }}>
+      <Button variant="outlined" disabled={status === 'checking'} onClick={() => void check()}>{status === 'checking' ? '正在检查…' : '手动检查更新'}</Button>
+      {status === 'current' && <Typography variant="body2" color="success.main">当前已是最新版本</Typography>}
+      {status === 'available' && release && <Button variant="contained" onClick={deploy}>发现新版本 {release.name || release.tag_name} · 立即更新</Button>}
+      {status === 'error' && <Typography variant="body2" color="error">{message}</Typography>}
+    </Box>
+    {lastCheck > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>上次检查：{new Date(lastCheck).toLocaleString()}</Typography>}
+  </Box>;
+}
+
 export function AdvancedSettings() {
   const { enqueueSnackbar } = useSnackbar();
   const site = useSiteStore();
@@ -344,6 +407,8 @@ export function AdvancedSettings() {
       <Typography variant="h6" sx={{ fontWeight: 700, mb: 3, overflowWrap: 'break-word' }}>
         高级设置
       </Typography>
+
+      <BlogUpdateSettings />
 
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <FormControlLabel control={<Switch checked={lazyLoadMedia} onChange={(e) => setLazyLoadMedia(e.target.checked)} />} label="是否分次加载媒体资源" />
