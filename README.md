@@ -78,14 +78,14 @@ BianXinBlog 与 BianXinDeploy 是两个独立项目：
 
 - **BianXinBlog**：博客程序源码、版本信息、更新说明和构建发布包。
 - **BianXinDeploy**：Cloudflare Pages 资源配置、发布包下载和 Direct Upload 部署。
-- 部署工具只会下载本仓库 `ziliudi/bianxinblog` 的官方发布包，不会把部署工具仓库当作博客源码。
+- 部署工具默认下载本仓库 `ziliudi/bianxinblog` 的官方发布包，也允许管理员在部署工具中指定其他公开 GitHub 博客仓库及分支。它会明确拒绝将 `ziliudi/bianxindeploy` 部署工具仓库作为博客源码。
 
 ### 首次部署
 
 1. 在 Cloudflare 创建 API Token，按部署工具页面列出的权限配置 Pages、D1、R2 等权限。
 2. 打开 [BianXinDeploy](https://bianxindeploy.pages.dev)，粘贴 Token 并选择 Cloudflare 账户。
 3. 输入新的 Pages 项目名称，或选择已有项目。
-4. 点击「开始一键部署」。工具会复用或创建所需的 D1、R2 资源，配置博客运行时绑定，然后下载 BianXinBlog 官方构建发布包。
+4. 默认保留 `https://github.com/ziliudi/bianxinblog` 作为源码仓库；如需部署其他博客项目，可在部署工具的源码设置中填写对应公开 GitHub 仓库和分支。工具会复用或创建所需的 D1、R2 资源，配置博客运行时绑定，然后下载所选仓库的构建发布包。
 5. 工具使用 Cloudflare Pages Direct Upload 上传静态文件和根目录 `_worker.js`。无需将 Cloudflare Pages 连接到 GitHub，也无需授权 Cloudflare GitHub App。
 
 首次部署会创建或复用以下资源：
@@ -116,7 +116,7 @@ BianXinBlog 与 BianXinDeploy 是两个独立项目：
 
 - Cloudflare API Token 只保存在部署页面内存中，不写入浏览器持久存储；关闭或刷新页面后清除。每次更新需要管理员重新提供 Token。
 - 不要把 Cloudflare API Token 放进博客更新链接、URL 参数或 Git 仓库。
-- Direct Upload 上传的是构建完成的文件，不是源码 ZIP。构建由 BianXinBlog 仓库的 GitHub Actions 完成。
+- Direct Upload 上传的是构建完成的文件，不是源码 ZIP。官方 BianXinBlog 构建由本仓库 GitHub Actions 完成；自定义仓库需自行发布 `bianxinblog-pages.zip`，并确保 ZIP 根目录包含 `index.html` 和 `_worker.js`。
 - 更新过程中不会清空数据库或 R2。仍建议定期备份 D1 数据库和 R2 媒体文件。
 - Direct Upload 项目与 Git 集成项目的 Cloudflare 管理方式不同。新建项目由工具创建为 Direct Upload 项目；已有 Git 集成项目会保留 Git 来源连接信息，但关闭生产与预览自动部署，避免源码推送后绕过管理员确认直接上线，然后使用手动 Direct Upload。
 
