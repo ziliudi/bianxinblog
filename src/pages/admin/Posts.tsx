@@ -1217,15 +1217,24 @@ export function AdminPosts() {
           <Loading text="加载文章中..." />
         </Box>
       )}
-      {/* 顶部操作栏 */}
+      {/* 顶部操作栏：移动端长文编辑时固定在滚动容器顶部，始终可保存 */}
       <Box
         sx={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 20,
+          flexShrink: 0,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: 2,
           minWidth: 0,
+          py: 1,
+          px: 0.5,
+          bgcolor: 'background.default',
+          borderBottom: '1px solid',
+          borderColor: 'divider',
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, minWidth: 0 }}>
