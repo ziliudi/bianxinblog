@@ -118,7 +118,7 @@ BianXinBlog 与 BianXinDeploy 是两个独立项目：
 - 不要把 Cloudflare API Token 放进博客更新链接、URL 参数或 Git 仓库。
 - Direct Upload 上传的是构建完成的文件，不是源码 ZIP。构建由 BianXinBlog 仓库的 GitHub Actions 完成。
 - 更新过程中不会清空数据库或 R2。仍建议定期备份 D1 数据库和 R2 媒体文件。
-- Direct Upload 项目与 Git 集成项目的 Cloudflare 管理方式不同。新建项目由工具创建为 Direct Upload 项目；已有 Git 集成项目会保留原有来源设置，并尝试进行手动 Direct Upload。
+- Direct Upload 项目与 Git 集成项目的 Cloudflare 管理方式不同。新建项目由工具创建为 Direct Upload 项目；已有 Git 集成项目会保留 Git 来源连接信息，但关闭生产与预览自动部署，避免源码推送后绕过管理员确认直接上线，然后使用手动 Direct Upload。
 
 ## 技术架构
 
