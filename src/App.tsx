@@ -13,6 +13,7 @@ import { ClickEffect } from '@/components/ClickEffect';
 import { GlobalMusicPlayer } from '@/components/MusicPlayer/GlobalMusicPlayer';
 import { MusicPlayerProvider } from '@/components/MusicPlayer/MusicPlayerContext';
 import { DISABLE_CONTEXT_MENU } from '@/config';
+import { BlogUpdateNotice } from '@/components/Admin/BlogUpdateNotice';
 
 function GlobalScrollbarStyles() {
   return (
@@ -116,6 +117,7 @@ function App() {
       {initialized ? (
         <MusicPlayerProvider config={music}>
           <RouterProvider router={router} />
+          <BlogUpdateNotice />
           <GlobalMusicPlayer />
         </MusicPlayerProvider>
       ) : (
