@@ -202,30 +202,43 @@ function BlogUpdateSettings() {
   const [lastCheck, setLastCheck] = useState(Number(localStorage.getItem('bx-update-last-check') || 0));
 
   const check = async () => {
-    setStatus('checking'); setMessage('');
+    setStatus('checking');
+    setMessage('');
+    // Record every attempt, including failures, to prevent repeated requests during rate limiting.
+    const attemptedAt = Date.now();
+    localStorage.setItem('bx-update-last-check', String(attemptedAt));
+    setLastCheck(attemptedAt);
     try {
       const [installedRes, releasesRes] = await Promise.all([
-        fetch('/version.json?check=' + Date.now(), { cache: 'no-store' }),
-        fetch('https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=10', { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } }),
+        fetch('/version.json?check=' + attemptedAt, { cache: 'no-store' }),
+        fetch('/api/updates/latest', { cache: 'no-store' }),
       ]);
-      if (!releasesRes.ok) throw new Error('GitHub Release 查询失败：HTTP ' + releasesRes.status);
-      const releases = await releasesRes.json() as UpdateRelease[];
-      const latest = releases.find(x => x.assets?.some(a => a.name === 'bianxinblog-pages.zip'));
-      if (!latest?.body) throw new Error('没有找到包含可部署包的 Release');
+      const payload = await releasesRes.json() as { release?: UpdateRelease; error?: string; status?: number; detail?: string };
+      if (!releasesRes.ok || !payload.release) {
+        const detail = payload.detail ? '（' + payload.detail.slice(0, 220) + '）' : '';
+        throw new Error((payload.error || '更新服务暂时不可用') + (payload.status ? ' HTTP ' + payload.status : '') + detail);
+      }
+      const latest = payload.release;
+      if (!latest.body) throw new Error('Release 缺少版本提交信息，无法比较版本');
       const current = installedRes.ok ? await installedRes.json() as { commit?: string } : {};
       const latestCommit = latest.body.match(/Commit:\\s*([a-f0-9]{40})/i)?.[1];
-      if (!latestCommit || !current.commit) throw new Error('版本信息不完整，无法安全比较');
-      const checked = Date.now(); localStorage.setItem('bx-update-last-check', String(checked)); setLastCheck(checked);
+      if (!latestCommit || !current.commit) throw new Error('当前版本或最新版本信息不完整，无法安全比较');
       setRelease(latestCommit === current.commit ? null : latest);
       setStatus(latestCommit === current.commit ? 'current' : 'available');
-    } catch (e) { setMessage(e instanceof Error ? e.message : String(e)); setStatus('error'); }
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : String(e));
+      setStatus('error');
+    }
   };
 
   useEffect(() => { localStorage.setItem('bx-update-frequency', JSON.stringify(frequency)); }, [frequency]);
   useEffect(() => {
     if (frequency === 'off') return;
     const period = frequency === 'daily' ? 86400000 : 604800000;
-    const runIfDue = () => { const last = Number(localStorage.getItem('bx-update-last-check') || 0); if (!last || Date.now() - last >= period) void check(); };
+    const runIfDue = () => {
+      const last = Number(localStorage.getItem('bx-update-last-check') || 0);
+      if (!last || Date.now() - last >= period) void check();
+    };
     runIfDue();
     const timer = window.setInterval(runIfDue, 60000);
     return () => window.clearInterval(timer);
@@ -240,7 +253,7 @@ function BlogUpdateSettings() {
   return <Box sx={{ mt: 3 }}>
     <Divider sx={{ mb: 2 }} />
     <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>检查更新</Typography>
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>自动检查只负责提醒，不会自动部署。你可以选择检查频率，也可以随时手动检查。</Typography>
+    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>自动检查只负责提醒，不会自动部署。查询通过本站服务端代理并缓存，避免浏览器直接请求 GitHub API。</Typography>
     <FormControlLabel control={<Switch checked={frequency === 'daily'} onChange={e => setFrequency(e.target.checked ? 'daily' : 'off')} />} label="每天自动检查" />
     <FormControlLabel control={<Switch checked={frequency === 'weekly'} onChange={e => setFrequency(e.target.checked ? 'weekly' : 'off')} />} label="每周自动检查" />
     <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mt: 1 }}>
