@@ -1051,7 +1051,7 @@ async function getPost(env, path) {
 
 async function listTags(env) {
   const tags = await env.DB_POSTS.prepare(
-    `SELECT t.id, t.name, t.slug, t.color, COUNT(pt.post_id) as post_count
+    `SELECT t.id, t.name, t.slug, t.color, COUNT(p.id) as post_count
      FROM tags t
      LEFT JOIN post_tags pt ON t.id = pt.tag_id
      LEFT JOIN posts p ON pt.post_id = p.id AND p.status = 'published'
