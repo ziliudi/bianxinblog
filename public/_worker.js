@@ -7864,6 +7864,10 @@ export default {
       try {
         db = getConfigDb(env);
         cachedEntry = await getSetting(env, CACHE_KEY);
+        if (cachedEntry?.retryAt > nowMs) {
+          if (cachedEntry.release) return sendCached(cachedEntry, true, { retryAt: cachedEntry.retryAt });
+          return jsonResponseWithCache(503, { retryAt: cachedEntry.retryAt }, 'GitHub 查询暂时进入冷却期，请稍后重试。', 503, 'no-store');
+        }
         if (cachedEntry?.release && Number.isFinite(cachedEntry.fetchedAt) && nowMs - cachedEntry.fetchedAt < CACHE_TTL) {
           return sendCached(cachedEntry, false, { cacheAgeSeconds: Math.floor((nowMs - cachedEntry.fetchedAt) / 1000) });
         }
@@ -7909,11 +7913,22 @@ export default {
             const remaining = githubResponse.headers.get('x-ratelimit-remaining');
             const reset = githubResponse.headers.get('x-ratelimit-reset');
             const retryAfter = githubResponse.headers.get('retry-after');
-            if (cachedEntry?.release) {
+            const isRateLimited = githubResponse.status === 403 || githubResponse.status === 429;
+            const resetDelay = reset && remaining === '0' ? Math.max(60000, Number(reset) * 1000 - Date.now()) : 0;
+            const cooldownMs = retryAfter ? Math.max(60000, Number(retryAfter) * 1000)
+              : resetDelay || (isRateLimited ? 15 * 60 * 1000 : 5 * 60 * 1000);
+            cachedEntry = {
+              ...(cachedEntry || {}),
+              retryAt: Date.now() + cooldownMs,
+              lastError: detail.slice(0, 300),
+            };
+            await setSetting(env, CACHE_KEY, cachedEntry);
+            if (cachedEntry.release) {
               return sendCached(cachedEntry, true, {
-                rateLimited: githubResponse.status === 403 || githubResponse.status === 429,
+                rateLimited: isRateLimited,
                 rateLimitRemaining: remaining,
                 rateLimitReset: reset,
+                retryAt: cachedEntry.retryAt,
               });
             }
             return jsonResponseWithCache(502, {
@@ -7922,9 +7937,10 @@ export default {
               rateLimitRemaining: remaining,
               rateLimitReset: reset,
               retryAfter,
-            }, githubResponse.status === 403 || githubResponse.status === 429
-              ? 'GitHub API 限流，尚无可用的历史版本缓存。'
-              : 'GitHub Release 查询失败。', 502, 'no-store');
+              retryAt: cachedEntry.retryAt,
+            }, isRateLimited
+              ? 'GitHub API 限流，暂时停止重试以免继续消耗额度。'
+              : 'GitHub Release 查询失败，服务已进入短暂冷却期。', 502, 'no-store');
           }
 
           if (!release) {
@@ -7936,8 +7952,14 @@ export default {
           await setSetting(env, CACHE_KEY, newEntry);
           return sendCached(newEntry, false, { cacheAgeSeconds: 0 });
         } catch (error) {
-          if (cachedEntry?.release) return sendCached(cachedEntry, true);
-          return jsonResponse(502, null, '查询 GitHub Release 时发生网络错误：' + (error?.message || String(error)), 502);
+          cachedEntry = {
+            ...(cachedEntry || {}),
+            retryAt: Date.now() + 5 * 60 * 1000,
+            lastError: error?.message || String(error),
+          };
+          await setSetting(env, CACHE_KEY, cachedEntry).catch(() => {});
+          if (cachedEntry.release) return sendCached(cachedEntry, true);
+          return jsonResponse(502, null, '查询 GitHub Release 时发生网络错误，服务已进入 5 分钟冷却期：' + (error?.message || String(error)), 502);
         } finally {
           await db.prepare('DELETE FROM settings WHERE key = ? AND value = ?').bind(LOCK_KEY, lockValue).run().catch(() => {});
         }
