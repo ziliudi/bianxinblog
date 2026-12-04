@@ -455,7 +455,7 @@ export function Home() {
                   overflowY: { xs: 'auto', sm: 'visible' },
                 }}
               >
-                {tags.map((tag) => (
+                {tags.slice(0, 5).map((tag) => (
                   <TagChip key={tag.id} tag={tag} size="medium" onClick={() => handleTagClick(tag.name)} />
                 ))}
               </Box>
