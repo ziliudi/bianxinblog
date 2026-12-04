@@ -202,7 +202,7 @@ function BlogUpdateSettings() {
   const [status, setStatus] = useState<'idle' | 'checking' | 'current' | 'available' | 'error'>('idle');
   const [release, setRelease] = useState<UpdateRelease | null>(null);
   const [message, setMessage] = useState('');
-  const [lastCheck, setLastCheck] = useState(Number(localStorage.getItem('bx-update-last-check') || 0));
+  const [lastCheck, setLastCheck] = useState(Number(localStorage.getItem('bx-update-last-success') || 0));
   const checkingRef = useRef(false);
 
   const check = async () => {
@@ -247,7 +247,7 @@ function BlogUpdateSettings() {
       setRelease(isCurrent ? null : latest);
       setStatus(isCurrent ? 'current' : 'available');
       if (payload.data.stale && payload.data.warning) setMessage(payload.data.warning);
-      localStorage.setItem('bx-update-last-check', String(attemptedAt));
+      localStorage.setItem('bx-update-last-success', String(attemptedAt));
       setLastCheck(attemptedAt);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
@@ -262,7 +262,7 @@ function BlogUpdateSettings() {
     if (frequency === 'off') return;
     const period = frequency === 'daily' ? 86400000 : 604800000;
     const runIfDue = () => {
-      const lastSuccess = Number(localStorage.getItem('bx-update-last-check') || 0);
+      const lastSuccess = Number(localStorage.getItem('bx-update-last-success') || 0);
       const lastAttempt = Number(localStorage.getItem('bx-update-last-attempt') || 0);
       if ((!lastSuccess || Date.now() - lastSuccess >= period) &&
           (!lastAttempt || Date.now() - lastAttempt >= 15 * 60 * 1000)) {
