@@ -34,6 +34,7 @@ export interface Post {
   author: string;
   avatar?: string;
   tags: Tag[];
+  category?: string;
   createdAt: string;
   updatedAt: string;
   readingTime: number;
