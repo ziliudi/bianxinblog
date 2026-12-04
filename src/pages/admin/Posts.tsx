@@ -77,6 +77,7 @@ import {
   deleteAdminPost,
   fetchAdminTags,
   createAdminTag,
+  fetchPostCategories,
 } from '@/api/admin';
 import { generateAiPost, fetchAiSettings, fetchAiModels, formatOptimize, generateAiSummary, isTextAiModel, AiGenerateError, type AiGeneratedPost, type AiModel } from '@/api/ai';
 import { peekCache } from '@/api/client';
@@ -100,6 +101,7 @@ const emptyForm = {
   coverBase64: '',
   status: 'published' as 'published' | 'draft',
   tagIds: [] as number[],
+  category: '',
 };
 
 import { getBase64Size, compressImage } from '@/utils/image';
@@ -131,6 +133,7 @@ export function AdminPosts() {
   const isSuper = isSuperAdmin(user?.role);
   const [posts, setPosts] = useState<AdminPost[]>(postsCache.data?.list || []);
   const [tags, setTags] = useState<AdminTag[]>(tagsCache.data?.list || []);
+  const [categories, setCategories] = useState<string[]>([]);
   const [loading, setLoading] = useState(!(postsCache.hit && tagsCache.hit));
   const [view, setView] = useState<'list' | 'editor'>('list');
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -227,13 +230,15 @@ export function AdminPosts() {
 
   const loadData = async (showLoading = true) => {
     if (showLoading) setLoading(true);
-    const [postResult, tagResult] = await Promise.all([
+    const [postResult, tagResult, categoryResult] = await Promise.all([
       fetchAdminPosts(page + 1, rowsPerPage),
       fetchAdminTags(1, 100),
+      fetchPostCategories(),
     ]);
     setPosts(postResult?.list || []);
     setTotal(postResult?.total || 0);
     setTags(tagResult?.list || []);
+    setCategories(categoryResult);
     setLoading(false);
   };
 
@@ -341,6 +346,7 @@ export function AdminPosts() {
       coverBase64: full.cover_base64 || '',
       status: full.status,
       tagIds: full.tags?.map((t) => t.id) || [],
+      category: full.category || '',
     });
     setCoverLoading(!!full.cover_base64);
   };
@@ -470,6 +476,7 @@ export function AdminPosts() {
       coverBase64: form.coverBase64 || undefined,
       status: form.status,
       tagIds: form.tagIds,
+      category: form.category.trim(),
     };
 
     let result;
@@ -1385,6 +1392,17 @@ export function AdminPosts() {
               sx={{ flex: 1, minWidth: { xs: '100%', sm: 240 } }}
               placeholder="留空将自动生成"
             />
+            <TextField
+              label="分类"
+              value={form.category}
+              onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
+              sx={{ flex: 1, minWidth: { xs: '100%', sm: 240 } }}
+              placeholder="选择已有分类或直接输入新分类"
+              inputProps={{ list: 'post-category-options', maxLength: 60 }}
+            />
+            <datalist id="post-category-options">
+              {categories.map((category) => <option key={category} value={category} />)}
+            </datalist>
             <FormControl sx={{ flex: 1, minWidth: { xs: '100%', sm: 240 } }}>
               <InputLabel id="tags-label">标签</InputLabel>
               <Select
