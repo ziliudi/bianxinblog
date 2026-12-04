@@ -886,6 +886,7 @@ function injectSiteMeta(html, config, requestUrl) {
 
   const metaTags = [
     `<link rel="manifest" href="/manifest.json?v=2" />`,
+    `<link rel="alternate" type="application/rss+xml" title="${title}" href="${origin}/rss.xml" />`,
     `<meta name="theme-color" content="${themeColor}" />`,
     `<meta property="og:title" content="${title}" />`,
     `<meta property="og:description" content="${description}" />`,
@@ -1047,6 +1048,64 @@ async function getPost(env, path) {
   const list = await fillPostTags(env, [post]);
   await env.DB_POSTS.prepare('UPDATE posts SET views = views + 1 WHERE id = ?').bind(post.id).run();
   return jsonResponse(0, list[0]);
+}
+
+function escapeXml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+async function getRssFeed(env, requestUrl) {
+  const config = await getSiteConfigObject(env).catch(() => ({ ...defaultSiteConfig }));
+  const origin = new URL(requestUrl).origin;
+  const siteName = config.siteName || 'XinBlog';
+  const description = config.shareDescription || '最新文章订阅';
+  const rows = await env.DB_POSTS.prepare(
+    `SELECT title, slug, excerpt, content, created_at, updated_at
+     FROM posts
+     WHERE status = 'published'
+     ORDER BY created_at DESC
+     LIMIT 50`
+  ).all();
+
+  const items = (rows.results || []).map((post) => {
+    const link = `${origin}/post/${encodeURIComponent(post.slug)}`;
+    const date = new Date(post.created_at || post.updated_at || Date.now());
+    const pubDate = Number.isNaN(date.getTime()) ? new Date().toUTCString() : date.toUTCString();
+    const itemDescription = post.excerpt || '';
+    return `    <item>
+      <title>${escapeXml(post.title)}</title>
+      <link>${escapeXml(link)}</link>
+      <guid isPermaLink="true">${escapeXml(link)}</guid>
+      <pubDate>${escapeXml(pubDate)}</pubDate>
+      <description>${escapeXml(itemDescription)}</description>
+      <content:encoded>${escapeXml(post.content || itemDescription)}</content:encoded>
+    </item>`;
+  }).join('\n');
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+  <channel>
+    <title>${escapeXml(siteName)}</title>
+    <link>${escapeXml(origin)}</link>
+    <description>${escapeXml(description)}</description>
+    <language>${escapeXml(config.language || 'zh-CN')}</language>
+    <lastBuildDate>${new Date().toUTCString()}</lastBuildDate>
+${items}
+  </channel>
+</rss>`;
+
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/rss+xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=300, stale-while-revalidate=600',
+    },
+  });
 }
 
 async function listTags(env) {
@@ -8035,6 +8094,7 @@ export default {
       // 公开接口
       if (method === 'GET' && path === '/api/v1/site') return await getSiteConfig(env);
       if (method === 'GET' && path === '/manifest.json') return await getManifest(env, request.url);
+      if (method === 'GET' && (path === '/rss.xml' || path === '/feed.xml')) return await getRssFeed(env, request.url);
       if (method === 'GET' && path === '/api/v1/posts') return await listPosts(env, url);
       if (method === 'GET' && path === '/api/v1/archives') return await listArchives(env);
       if (method === 'GET' && path === '/api/v1/categories') return await listCategories(env);
