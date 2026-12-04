@@ -143,6 +143,7 @@ export function AdminPosts() {
   const [selectedPostIds, setSelectedPostIds] = useState<number[]>([]);
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
   const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [selectingAllPosts, setSelectingAllPosts] = useState(false);
   const [editorLoading, setEditorLoading] = useState(false);
   const [coverLoading, setCoverLoading] = useState(false);
   const [pendingMediaIds, setPendingMediaIds] = useState<string[]>([]);
@@ -520,6 +521,29 @@ export function AdminPosts() {
     setSelectedPostIds((prev) => allSelected
       ? prev.filter((id) => !pageIds.includes(id))
       : Array.from(new Set([...prev, ...pageIds])));
+  };
+
+  const handleSelectAllPosts = async () => {
+    setSelectingAllPosts(true);
+    try {
+      const firstPage = await fetchAdminPosts(1, 100);
+      if (!firstPage) {
+        enqueueSnackbar('获取文章列表失败，请稍后重试', { variant: 'error' });
+        return;
+      }
+      const pageCount = Math.ceil(firstPage.total / 100);
+      const remainingPages = await Promise.all(
+        Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) => fetchAdminPosts(index + 2, 100))
+      );
+      const allIds = [
+        ...firstPage.list.map((post) => post.id),
+        ...remainingPages.flatMap((result) => result?.list.map((post) => post.id) || []),
+      ];
+      setSelectedPostIds(Array.from(new Set(allIds)));
+      enqueueSnackbar(`已选中全部 ${allIds.length} 篇文章`, { variant: 'success' });
+    } finally {
+      setSelectingAllPosts(false);
+    }
   };
 
   const handleBulkDelete = async () => {
@@ -1907,16 +1931,26 @@ export function AdminPosts() {
             }
             label={`全选本页（${posts.filter((post) => selectedPostIds.includes(post.id)).length}/${posts.length}）`}
           />
-          <Button
-            color="error"
-            variant="contained"
-            size="small"
-            startIcon={<DeleteSweep />}
-            disabled={selectedPostIds.length === 0 || bulkDeleting}
-            onClick={() => setBulkDeleteDialogOpen(true)}
-          >
-            删除所选（{selectedPostIds.length}）
-          </Button>
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Button
+              variant="outlined"
+              size="small"
+              disabled={selectingAllPosts || bulkDeleting || total === 0}
+              onClick={handleSelectAllPosts}
+            >
+              {selectingAllPosts ? '正在全选...' : `全选全部（${total}）`}
+            </Button>
+            <Button
+              color="error"
+              variant="contained"
+              size="small"
+              startIcon={<DeleteSweep />}
+              disabled={selectedPostIds.length === 0 || bulkDeleting || selectingAllPosts}
+              onClick={() => setBulkDeleteDialogOpen(true)}
+            >
+              删除所选（{selectedPostIds.length}）
+            </Button>
+          </Stack>
         </Box>
       )}
 
