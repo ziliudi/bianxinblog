@@ -11,9 +11,12 @@ interface PostDetailFooterProps {
 }
 
 export function PostDetailFooter({ post, siblings }: PostDetailFooterProps) {
-  const currentIndex = siblings.findIndex((p) => p.id === post.id);
+  const currentIndex = siblings.findIndex((p) => p.slug === post.slug);
+  // 当前文章不在传入的列表中时，不能把列表第一篇误当作“下一篇”。
   const prevPost = currentIndex > 0 ? siblings[currentIndex - 1] : undefined;
-  const nextPost = currentIndex < siblings.length - 1 ? siblings[currentIndex + 1] : undefined;
+  const nextPost = currentIndex >= 0 && currentIndex < siblings.length - 1
+    ? siblings[currentIndex + 1]
+    : undefined;
 
   return (
     <Box sx={{ mt: { xs: 4, md: 6 } }}>
