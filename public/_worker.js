@@ -1068,7 +1068,7 @@ async function listArchives(env) {
 
 async function listCategories(env) {
   await ensurePostCategoryColumn(env);
-  const rows = await env.DB_POSTS.prepare(`SELECT category AS name, COUNT(*) AS count FROM posts WHERE status = 'published' AND category IS NOT NULL AND TRIM(category) != '' GROUP BY category ORDER BY count DESC, name ASC`).all();
+  const rows = await env.DB_POSTS.prepare(`SELECT category AS name, COUNT(*) AS count FROM posts WHERE category IS NOT NULL AND TRIM(category) != '' GROUP BY category ORDER BY count DESC, name ASC`).all();
   return jsonResponse(0, rows.results || []);
 }
 
