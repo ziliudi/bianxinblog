@@ -23,6 +23,7 @@ export interface BackendPost {
   created_at: string;
   updated_at: string;
   tags?: BackendTag[];
+  category?: string;
 }
 
 export interface PostsResponse {
@@ -65,6 +66,7 @@ export function transformPost(backend: BackendPost, defaultAuthor = '星语'): P
     cover,
     author: defaultAuthor,
     tags: (backend.tags || []).map(transformTag),
+    category: backend.category || '',
     createdAt: backend.created_at,
     updatedAt: backend.updated_at,
     readingTime: backend.reading_time || 1,
@@ -128,4 +130,10 @@ export async function fetchTags(): Promise<Tag[]> {
   const res = await apiGet<BackendTag[]>('/api/v1/tags');
   if (res.code !== 0 || !res.data) return [];
   return res.data.map(transformTag);
+}
+
+export interface ArchiveMonth { month: string; count: number; }
+export async function fetchArchives(): Promise<ArchiveMonth[]> {
+  const res = await apiGet<ArchiveMonth[]>('/api/v1/archives');
+  return res.code === 0 && res.data ? res.data : [];
 }
