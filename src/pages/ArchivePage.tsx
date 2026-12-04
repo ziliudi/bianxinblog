@@ -19,7 +19,7 @@ export function ArchivePage() {
       const items = await fetchArchives();
       let resultPosts: Post[] = [];
       let resultTotal = 0;
-      if (month && /^\\d{4}-\\d{2}$/.test(month)) {
+      if (month && /^\d{4}-\d{2}$/.test(month)) {
         let page = 1;
         while (true) {
           const result = await fetchPostsPage({ month, page, limit: 50 });
