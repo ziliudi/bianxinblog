@@ -89,6 +89,8 @@ function rehypeRawBrowser() {
   };
 
   return (tree: any) => {
+    // SSR 环境没有 DOMParser；保留 raw 节点交给 sanitize 移除，避免服务端渲染崩溃。
+    if (typeof DOMParser === 'undefined') return;
     const visit = (parent: any) => {
       if (!Array.isArray(parent.children)) return;
       const next: any[] = [];
