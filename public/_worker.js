@@ -7842,53 +7842,108 @@ export default {
     const method = request.method;
     const path = url.pathname;
 
-    // GitHub Release 查询代理：使用 Cloudflare 边缘缓存，避免浏览器匿名请求触发 GitHub 60 次/小时限制。
+    // 更新查询使用 D1 作为跨 Cloudflare 节点的共享缓存。Cache API 是节点本地且不合并并发请求，
+    // 因此不能用它保护 GitHub 的匿名请求额度。
     if (method === 'GET' && path === '/api/updates/latest') {
-      const cache = caches.default;
-      const cacheKey = new Request(new URL('/__cache/github-releases/bianxinblog', url.origin).toString());
-      const cached = await cache.match(cacheKey);
-      if (cached) {
-        return new Response(cached.body, {
-          status: cached.status,
-          headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Update-Cache': 'HIT' },
-        });
-      }
+      const CACHE_KEY = 'system_github_release_cache_v2';
+      const LOCK_KEY = 'system_github_release_lock_v2';
+      const CACHE_TTL = 12 * 60 * 60 * 1000;
+      const LOCK_TTL = 45 * 1000;
+      const nowMs = Date.now();
+      const sendCached = (entry, stale = false, extra = {}) =>
+        jsonResponseWithCache(0, {
+          release: entry.release,
+          stale,
+          ...(stale ? { warning: 'GitHub 暂时无法访问，当前显示上次成功获取的版本信息。' } : {}),
+          ...extra,
+        }, 'ok', 200, 'private, no-store');
 
+      let db;
+      let lockValue;
+      let cachedEntry;
       try {
-        const githubResponse = await fetch('https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=10', {
-          headers: {
-            Accept: 'application/vnd.github+json',
-            'X-GitHub-Api-Version': '2022-11-28',
-            'User-Agent': 'BianXinBlog-Update-Checker',
-          },
-        });
-        if (!githubResponse.ok) {
-          const detail = await githubResponse.text();
-          return jsonResponse(502, {
-            status: githubResponse.status,
-            detail: detail.slice(0, 400),
-          }, githubResponse.status === 403
-            ? 'GitHub 暂时限制了 Release 查询，请稍后重试。'
-            : 'GitHub Release 查询失败。', 502);
+        db = getConfigDb(env);
+        cachedEntry = await getSetting(env, CACHE_KEY);
+        if (cachedEntry?.release && Number.isFinite(cachedEntry.fetchedAt) && nowMs - cachedEntry.fetchedAt < CACHE_TTL) {
+          return sendCached(cachedEntry, false, { cacheAgeSeconds: Math.floor((nowMs - cachedEntry.fetchedAt) / 1000) });
         }
 
-        const releases = await githubResponse.json();
-        const release = releases.find(item => item.assets?.some(asset => asset.name === 'bianxinblog-pages.zip'));
-        if (!release) return jsonResponse(404, null, '官方仓库尚未发布可部署的 bianxinblog-pages.zip。', 404);
+        // D1 条件 UPSERT 作为全局刷新租约，同一时刻只有一个请求可以访问 GitHub。
+        lockValue = JSON.stringify({ token: crypto.randomUUID(), expiresAt: nowMs + LOCK_TTL });
+        await db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+          ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+          WHERE CAST(json_extract(settings.value, '$.expiresAt') AS INTEGER) < ?`)
+          .bind(LOCK_KEY, lockValue, now(), nowMs).run();
+        const lockRow = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(LOCK_KEY).first();
+        if (lockRow?.value !== lockValue) {
+          if (cachedEntry?.release) return sendCached(cachedEntry, true, { refreshing: true });
+          return jsonResponseWithCache(503, { retryAfter: 10 }, '版本信息正在更新，请稍后重试。', 503, 'no-store');
+        }
 
-        const response = jsonResponse(0, { release }, 'ok');
-        response.headers.set('Cache-Control', 'public, max-age=1800, s-maxage=1800, stale-while-revalidate=3600');
-        await cache.put(cacheKey, response.clone());
-        return new Response(response.body, {
-          status: response.status,
-          headers: {
-            ...Object.fromEntries(response.headers),
-            'Cache-Control': 'private, no-store',
-            'X-Update-Cache': 'MISS',
-          },
-        });
+        const headers = {
+          Accept: 'application/vnd.github+json',
+          'X-GitHub-Api-Version': '2022-11-28',
+          'User-Agent': 'BianXinBlog-Update-Checker',
+        };
+        const githubToken = env.GITHUB_TOKEN || env.GH_TOKEN;
+        if (githubToken) headers.Authorization = 'Bearer ' + githubToken;
+        if (cachedEntry?.etag) headers['If-None-Match'] = cachedEntry.etag;
+
+        try {
+          const githubResponse = await fetch('https://api.github.com/repos/ziliudi/bianxinblog/releases?per_page=20', { headers });
+          let release;
+          let etag = cachedEntry?.etag || '';
+
+          if (githubResponse.status === 304 && cachedEntry?.release) {
+            release = cachedEntry.release;
+          } else if (githubResponse.ok) {
+            const releases = await githubResponse.json();
+            release = releases.find(item =>
+              !item.draft &&
+              !item.prerelease &&
+              item.assets?.some(asset => asset.name === 'bianxinblog-pages.zip')
+            );
+            etag = githubResponse.headers.get('ETag') || '';
+          } else {
+            const detail = await githubResponse.text();
+            const remaining = githubResponse.headers.get('x-ratelimit-remaining');
+            const reset = githubResponse.headers.get('x-ratelimit-reset');
+            const retryAfter = githubResponse.headers.get('retry-after');
+            if (cachedEntry?.release) {
+              return sendCached(cachedEntry, true, {
+                rateLimited: githubResponse.status === 403 || githubResponse.status === 429,
+                rateLimitRemaining: remaining,
+                rateLimitReset: reset,
+              });
+            }
+            return jsonResponseWithCache(502, {
+              status: githubResponse.status,
+              detail: detail.slice(0, 300),
+              rateLimitRemaining: remaining,
+              rateLimitReset: reset,
+              retryAfter,
+            }, githubResponse.status === 403 || githubResponse.status === 429
+              ? 'GitHub API 限流，尚无可用的历史版本缓存。'
+              : 'GitHub Release 查询失败。', 502, 'no-store');
+          }
+
+          if (!release) {
+            if (cachedEntry?.release) return sendCached(cachedEntry, true);
+            return jsonResponse(404, null, '官方仓库尚未发布正式版 bianxinblog-pages.zip。', 404);
+          }
+
+          const newEntry = { release, etag, fetchedAt: Date.now() };
+          await setSetting(env, CACHE_KEY, newEntry);
+          return sendCached(newEntry, false, { cacheAgeSeconds: 0 });
+        } catch (error) {
+          if (cachedEntry?.release) return sendCached(cachedEntry, true);
+          return jsonResponse(502, null, '查询 GitHub Release 时发生网络错误：' + (error?.message || String(error)), 502);
+        } finally {
+          await db.prepare('DELETE FROM settings WHERE key = ? AND value = ?').bind(LOCK_KEY, lockValue).run().catch(() => {});
+        }
       } catch (error) {
-        return jsonResponse(502, null, '查询 GitHub Release 时发生网络错误：' + (error?.message || String(error)), 502);
+        console.error('更新缓存处理失败:', error);
+        return jsonResponse(503, null, '更新服务暂时不可用，请检查 Cloudflare 的 DB_CONFIG 绑定。', 503);
       }
     }
 
