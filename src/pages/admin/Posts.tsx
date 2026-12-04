@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   Collapse,
   Dialog,
@@ -45,6 +46,7 @@ import {
 } from '@mui/material';
 import {
   Delete,
+  DeleteSweep,
   Edit,
   Add,
   Image as ImageIcon,
@@ -138,6 +140,9 @@ export function AdminPosts() {
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState('');
   const [deleteId, setDeleteId] = useState<number | null>(null);
+  const [selectedPostIds, setSelectedPostIds] = useState<number[]>([]);
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [editorLoading, setEditorLoading] = useState(false);
   const [coverLoading, setCoverLoading] = useState(false);
   const [pendingMediaIds, setPendingMediaIds] = useState<string[]>([]);
@@ -502,6 +507,39 @@ export function AdminPosts() {
       enqueueSnackbar('文章已删除', { variant: 'success' });
     }
     setDeleteId(null);
+    await loadData();
+  };
+
+  const handleTogglePostSelection = (id: number) => {
+    setSelectedPostIds((prev) => prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]);
+  };
+
+  const handleToggleSelectCurrentPage = () => {
+    const pageIds = posts.map((post) => post.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedPostIds.includes(id));
+    setSelectedPostIds((prev) => allSelected
+      ? prev.filter((id) => !pageIds.includes(id))
+      : Array.from(new Set([...prev, ...pageIds])));
+  };
+
+  const handleBulkDelete = async () => {
+    if (!selectedPostIds.length) return;
+    setBulkDeleting(true);
+    let deleted = 0;
+    const failed: number[] = [];
+    for (const id of selectedPostIds) {
+      const result = await deleteAdminPost(id);
+      if (result.msg) failed.push(id);
+      else deleted += 1;
+    }
+    setBulkDeleting(false);
+    setBulkDeleteDialogOpen(false);
+    setSelectedPostIds(failed);
+    if (failed.length) {
+      enqueueSnackbar(`已删除 ${deleted} 篇，${failed.length} 篇删除失败，请重试`, { variant: 'warning' });
+    } else {
+      enqueueSnackbar(`已成功删除 ${deleted} 篇文章`, { variant: 'success' });
+    }
     await loadData();
   };
 
@@ -1857,6 +1895,31 @@ export function AdminPosts() {
         </Button>
       </Box>
 
+      {isSuper && posts.length > 0 && (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, mb: 2 }}>
+          <FormControlLabel
+            control={
+              <Checkbox
+                checked={posts.every((post) => selectedPostIds.includes(post.id))}
+                indeterminate={posts.some((post) => selectedPostIds.includes(post.id)) && !posts.every((post) => selectedPostIds.includes(post.id))}
+                onChange={handleToggleSelectCurrentPage}
+              />
+            }
+            label={`全选本页（${posts.filter((post) => selectedPostIds.includes(post.id)).length}/${posts.length}）`}
+          />
+          <Button
+            color="error"
+            variant="contained"
+            size="small"
+            startIcon={<DeleteSweep />}
+            disabled={selectedPostIds.length === 0 || bulkDeleting}
+            onClick={() => setBulkDeleteDialogOpen(true)}
+          >
+            删除所选（{selectedPostIds.length}）
+          </Button>
+        </Box>
+      )}
+
       {loading ? (
         <Loading text="加载文章中..." />
       ) : (
@@ -1877,9 +1940,20 @@ export function AdminPosts() {
               >
                 <CardContent sx={{ p: 2 }}>
                   <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1.5, gap: 1, minWidth: 0 }}>
-                    <Typography variant="subtitle1" fontWeight={700} sx={{ lineHeight: 1.3, pr: 1, minWidth: 0, overflowWrap: 'break-word' }}>
-                      {post.title}
-                    </Typography>
+                    <Box sx={{ display: 'flex', alignItems: 'flex-start', minWidth: 0 }}>
+                      {isSuper && (
+                        <Checkbox
+                          checked={selectedPostIds.includes(post.id)}
+                          onChange={() => handleTogglePostSelection(post.id)}
+                          size="small"
+                          sx={{ p: 0.5, mr: 0.5, mt: -0.25 }}
+                          inputProps={{ 'aria-label': `选择文章：${post.title}` }}
+                        />
+                      )}
+                      <Typography variant="subtitle1" fontWeight={700} sx={{ lineHeight: 1.3, pr: 1, minWidth: 0, overflowWrap: 'break-word' }}>
+                        {post.title}
+                      </Typography>
+                    </Box>
                     <Chip
                       label={post.status === 'published' ? '已发布' : '草稿'}
                       size="small"
@@ -1952,6 +2026,16 @@ export function AdminPosts() {
           <Table size="small">
             <TableHead>
               <TableRow>
+                {isSuper && (
+                  <TableCell padding="checkbox">
+                    <Checkbox
+                      checked={posts.length > 0 && posts.every((post) => selectedPostIds.includes(post.id))}
+                      indeterminate={posts.some((post) => selectedPostIds.includes(post.id)) && !posts.every((post) => selectedPostIds.includes(post.id))}
+                      onChange={handleToggleSelectCurrentPage}
+                      inputProps={{ 'aria-label': '全选本页文章' }}
+                    />
+                  </TableCell>
+                )}
                 <TableCell>标题</TableCell>
                 <TableCell>Slug</TableCell>
                 <TableCell>状态</TableCell>
@@ -1964,6 +2048,15 @@ export function AdminPosts() {
             <TableBody>
               {posts.map((post) => (
                 <TableRow key={post.id} hover>
+                  {isSuper && (
+                    <TableCell padding="checkbox">
+                      <Checkbox
+                        checked={selectedPostIds.includes(post.id)}
+                        onChange={() => handleTogglePostSelection(post.id)}
+                        inputProps={{ 'aria-label': `选择文章：${post.title}` }}
+                      />
+                    </TableCell>
+                  )}
                   <TableCell>
                     <Typography variant="body2" fontWeight={600} noWrap sx={{ maxWidth: 220 }}>
                       {post.title}
@@ -2014,7 +2107,7 @@ export function AdminPosts() {
               ))}
               {posts.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                  <TableCell colSpan={isSuper ? 8 : 7} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                     暂无文章，点击右上角新建
                   </TableCell>
                 </TableRow>
@@ -2046,6 +2139,18 @@ export function AdminPosts() {
         )}
         </Fade>
       )}
+
+      {/* 批量删除确认 */}
+      <ConfirmDialog
+        open={bulkDeleteDialogOpen}
+        title="确认批量删除文章？"
+        content={`即将永久删除选中的 ${selectedPostIds.length} 篇文章，以及这些文章关联的评论、点赞和标签关系。此操作无法撤销。`}
+        confirmText={bulkDeleting ? '删除中...' : `确认删除 ${selectedPostIds.length} 篇`}
+        confirmColor="error"
+        loading={bulkDeleting}
+        onClose={() => !bulkDeleting && setBulkDeleteDialogOpen(false)}
+        onConfirm={handleBulkDelete}
+      />
 
       {/* 删除确认 */}
       <ConfirmDialog
