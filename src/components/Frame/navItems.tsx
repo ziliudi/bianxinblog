@@ -4,7 +4,7 @@ import {
   Forum,
   Home,
   Info,
-  LocalOffer,
+  Archive,
   MusicNote,
   People,
   SmartToy,
@@ -23,7 +23,7 @@ export interface BuiltinNavItem {
 
 export const builtinNavItems: BuiltinNavItem[] = [
   { id: 'nav-home', title: '首页', path: '/', icon: <Home fontSize="small" /> },
-  { id: 'nav-tags', title: '标签', path: '/tag/all', icon: <LocalOffer fontSize="small" /> },
+  { id: 'nav-archive', title: '存档', path: '/archive', icon: <Archive fontSize="small" /> },
   { id: 'nav-message-wall', title: '留言墙', path: '/message-wall', icon: <Forum fontSize="small" /> },
   { id: 'nav-friends', title: '友链', path: '/friends', icon: <People fontSize="small" /> },
   { id: 'nav-about', title: '关于', path: '/about', icon: <Info fontSize="small" /> },
