@@ -535,12 +535,18 @@ export function AdminPosts() {
       const remainingPages = await Promise.all(
         Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) => fetchAdminPosts(index + 2, 100))
       );
+      if (remainingPages.some((result) => !result)) {
+        enqueueSnackbar('获取完整文章列表失败，没有更改当前选择', { variant: 'error' });
+        return;
+      }
       const allIds = [
         ...firstPage.list.map((post) => post.id),
         ...remainingPages.flatMap((result) => result?.list.map((post) => post.id) || []),
       ];
       setSelectedPostIds(Array.from(new Set(allIds)));
       enqueueSnackbar(`已选中全部 ${allIds.length} 篇文章`, { variant: 'success' });
+    } catch {
+      enqueueSnackbar('全选文章时发生错误，请稍后重试', { variant: 'error' });
     } finally {
       setSelectingAllPosts(false);
     }
@@ -552,9 +558,13 @@ export function AdminPosts() {
     let deleted = 0;
     const failed: number[] = [];
     for (const id of selectedPostIds) {
-      const result = await deleteAdminPost(id);
-      if (result.msg) failed.push(id);
-      else deleted += 1;
+      try {
+        const result = await deleteAdminPost(id);
+        if (result.msg) failed.push(id);
+        else deleted += 1;
+      } catch {
+        failed.push(id);
+      }
     }
     setBulkDeleting(false);
     setBulkDeleteDialogOpen(false);
