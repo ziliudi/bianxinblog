@@ -15,16 +15,27 @@ export function ArchivePage() {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    Promise.all([
-      fetchArchives(),
-      month && /^\d{4}-\d{2}$/.test(month) ? fetchPostsPage({ month, page: 1, limit: 50 }) : Promise.resolve(null),
-    ]).then(([items, result]) => {
+    const load = async () => {
+      const items = await fetchArchives();
+      let resultPosts: Post[] = [];
+      let resultTotal = 0;
+      if (month && /^\\d{4}-\\d{2}$/.test(month)) {
+        let page = 1;
+        while (true) {
+          const result = await fetchPostsPage({ month, page, limit: 50 });
+          resultPosts = resultPosts.concat(result.list);
+          resultTotal = result.total;
+          if (resultPosts.length >= result.total || result.list.length < 50) break;
+          page += 1;
+        }
+      }
       if (!active) return;
       setArchives(items);
-      setPosts(result?.list || []);
-      setTotal(result?.total || 0);
+      setPosts(resultPosts);
+      setTotal(resultTotal);
       setLoading(false);
-    }).catch(() => { if (active) setLoading(false); });
+    };
+    load().catch(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [month]);
 
