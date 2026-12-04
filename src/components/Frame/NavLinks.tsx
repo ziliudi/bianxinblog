@@ -110,7 +110,7 @@ interface MobileNavMenuProps {
 
 const defaultNavItems: NavItemConfig[] = [
   { id: 'nav-home', title: '首页', url: '/', color: '', openInNewTab: false },
-  { id: 'nav-tags', title: '标签', url: '/tag/all', color: '', openInNewTab: false },
+  { id: 'nav-archive', title: '存档', url: '/archive', color: '', openInNewTab: false },
   { id: 'nav-message-wall', title: '留言墙', url: '/message-wall', color: '', openInNewTab: false },
   { id: 'nav-friends', title: '友链', url: '/friends', color: '', openInNewTab: false },
   { id: 'nav-about', title: '关于', url: '/about', color: '', openInNewTab: false },
