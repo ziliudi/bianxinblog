@@ -19,6 +19,7 @@ interface BackupPost {
   created_at: string;
   updated_at: string;
   tags?: Array<{ name: string; slug?: string; color?: string }>;
+  category?: string;
 }
 
 interface BackupPayload {
