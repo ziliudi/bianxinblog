@@ -3,17 +3,20 @@ import { Box, Typography, Container, alpha, Fade, Divider } from '@mui/material'
 import { Link } from 'react-router-dom';
 import { useSiteStore } from '@/stores/siteStore';
 import { resolveSpacingConfig } from '@/utils/spacingConfig';
-import { fetchAllPosts } from '@/api/posts';
+import { fetchAllPosts, fetchTags } from '@/api/posts';
+import { TagChip } from '@/components/Common/TagChip';
 import { SITE_NAME, SITE_HOMEPAGE_URL } from '@/config';
 
 export function Footer() {
   const { config } = useSiteStore();
   const spacing = resolveSpacingConfig(config.spacing);
   const [firstPostDate, setFirstPostDate] = useState<Date | null>(null);
+  const [popularTags, setPopularTags] = useState<import('@/types').Tag[]>([]);
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
     let active = true;
+    fetchTags().then((items) => { if (active) setPopularTags(items.slice(0, 5)); }).catch(() => {});
     fetchAllPosts()
       .then((posts) => {
         if (!active || posts.length === 0) return;
@@ -70,6 +73,11 @@ export function Footer() {
             textAlign: 'center',
           }}
         >
+          {popularTags.length > 0 && (
+            <Box sx={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 1, maxWidth: '100%' }}>
+              {popularTags.map((tag) => <TagChip key={tag.id} tag={tag} size="small" />)}
+            </Box>
+          )}
           {config.footerText ? (
             <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'break-word', maxWidth: '100%' }}>
               {config.footerText}
