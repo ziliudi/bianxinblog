@@ -3,7 +3,7 @@ import { useParams, Navigate } from 'react-router-dom';
 import { Box, Fade, alpha, useMediaQuery } from '@mui/material';
 import { useTheme } from '@mui/material/styles';
 import { KeyboardArrowUp, Edit as EditIcon, Comment as CommentIcon } from '@mui/icons-material';
-import { fetchPostBySlug, fetchPosts, transformPost, type PostsResponse } from '@/api/posts';
+import { fetchPostBySlug, fetchAllPosts, transformPost, type PostsResponse } from '@/api/posts';
 import { peekCache } from '@/api/client';
 import { Loading } from '@/components/Common/Loading';
 import { TableOfContents, type HeadingItem } from '@/components/Post/TableOfContents';
@@ -15,6 +15,14 @@ import { useSiteStore } from '@/stores/siteStore';
 import { smoothScrollTo } from '@/utils/smoothScrollController';
 import type { Post } from '@/types';
 import { AdminFrameFab } from '@/components/Admin/AdminFrameFab';
+
+function sortPostsNewestFirst(posts: Post[]): Post[] {
+  return [...posts].sort((a, b) => {
+    const aTime = Date.parse(a.createdAt) || 0;
+    const bTime = Date.parse(b.createdAt) || 0;
+    return bTime - aTime;
+  });
+}
 
 function getScrollContainer(): HTMLElement | null {
   return document.querySelector('main') as HTMLElement | null;
@@ -42,26 +50,32 @@ export function PostDetail() {
     const cachedPosts = peekCache<PostsResponse>('/api/v1/posts');
     const cachedPost = cachedPosts.data?.list.find((p) => p.slug === slug);
     const initialPost = cachedPost ? transformPost(cachedPost) : null;
-    const initialSiblings = cachedPosts.data?.list.map((p) => transformPost(p)) || [];
+    const initialSiblings = sortPostsNewestFirst(cachedPosts.data?.list.map((p) => transformPost(p)) || []);
 
     if (initialPost) {
       if (!mounted) return;
       setPost(initialPost);
       setSiblings(initialSiblings);
       setLoading(false);
-      // 后台轻量刷新阅读量等元数据，不阻塞页面展示
-      fetchPostBySlug(slug).then((fresh) => {
-        if (mounted && fresh) {
-          setPost(fresh);
-        }
+      // 先用缓存立即展示，再在后台加载完整文章列表，确保较旧文章也能找到正确的前后篇。
+      Promise.all([fetchPostBySlug(slug), fetchAllPosts()]).then(([fresh, allPosts]) => {
+        if (!mounted) return;
+        if (fresh) setPost(fresh);
+        setSiblings(sortPostsNewestFirst(allPosts));
+      }).catch(() => {
+        // 保留缓存数据；临时网络故障不影响已显示的文章正文。
       });
       return () => { mounted = false; };
     }
 
-    Promise.all([fetchPostBySlug(slug), fetchPosts()]).then(([postData, postsData]) => {
+    Promise.all([fetchPostBySlug(slug), fetchAllPosts()]).then(([postData, postsData]) => {
       if (!mounted) return;
       setPost(postData);
-      setSiblings(postsData);
+      setSiblings(sortPostsNewestFirst(postsData));
+      setLoading(false);
+    }).catch(() => {
+      if (!mounted) return;
+      setPost(null);
       setLoading(false);
     });
     return () => { mounted = false; };
