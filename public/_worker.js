@@ -1583,8 +1583,9 @@ async function listAdminTags(request, env, user) {
 }
 
 async function exportPostBackup(request, env, user) {
+  await ensurePostCategoryColumn(env);
   const posts = await env.DB_POSTS.prepare(
-    'SELECT id, title, slug, excerpt, content, cover_base64, status, views, reading_time, created_at, updated_at FROM posts ORDER BY created_at ASC'
+    'SELECT id, title, slug, excerpt, content, cover_base64, status, views, reading_time, created_at, updated_at, category FROM posts ORDER BY created_at ASC'
   ).all();
   const tags = await env.DB_POSTS.prepare('SELECT id, name, slug, color FROM tags ORDER BY id ASC').all();
   const postTags = await env.DB_POSTS.prepare('SELECT post_id, tag_id FROM post_tags').all();
@@ -1599,6 +1600,7 @@ async function exportPostBackup(request, env, user) {
 }
 
 async function importPostBackup(request, env, user) {
+  await ensurePostCategoryColumn(env);
   const body = await request.json();
   const items = Array.isArray(body.posts) ? body.posts : [];
   if (!items.length) return jsonResponse(400, null, '备份中没有文章');
@@ -1618,8 +1620,8 @@ async function importPostBackup(request, env, user) {
     const updatedAt = item.updated_at && !Number.isNaN(Date.parse(item.updated_at)) ? new Date(item.updated_at).toISOString() : createdAt;
     try {
       const result = await env.DB_POSTS.prepare(
-        'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-      ).bind(title, slug, String(item.excerpt || content.slice(0, 160)), content, item.cover || item.cover_base64 || null, user.id, item.status === 'draft' ? 'draft' : 'published', Math.max(0, Number(item.views) || 0), readingTime(content), createdAt, updatedAt).run();
+        'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).bind(title, slug, String(item.excerpt || content.slice(0, 160)), content, item.cover || item.cover_base64 || null, user.id, item.status === 'draft' ? 'draft' : 'published', Math.max(0, Number(item.views) || 0), readingTime(content), createdAt, updatedAt, String(item.category || '').trim().slice(0, 60)).run();
       const postId = result.meta ? result.meta.last_row_id : null;
       const tagNames = Array.isArray(item.tags) ? item.tags.map((tag) => typeof tag === 'string' ? tag : tag.name).filter(Boolean) : [];
       const tags = await findOrCreateTags(env, tagNames);
