@@ -80,6 +80,7 @@ export interface AdminPost {
   created_at: string;
   updated_at: string;
   tags?: AdminTag[];
+  category?: string;
 }
 
 export interface AdminPostInput {
@@ -90,6 +91,7 @@ export interface AdminPostInput {
   coverBase64?: string;
   status?: 'published' | 'draft';
   tagIds?: number[];
+  category?: string;
 }
 
 export async function fetchAdminPosts(page = 1, limit = 10): Promise<PagedResult<AdminPost> | null> {
@@ -448,3 +450,9 @@ export async function updateAdminTheme(id: string, theme: ThemePackage): Promise
 }
 
 
+
+export async function fetchPostCategories(): Promise<string[]> {
+  const res = await apiGet<Array<{ name: string }>>('/api/v1/categories');
+  if (res.code !== 0 || !res.data) return [];
+  return res.data.map((item) => item.name).filter(Boolean);
+}
