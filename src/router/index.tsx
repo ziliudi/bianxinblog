@@ -13,6 +13,7 @@ import { isContentAdmin, isSuperAdmin } from '@/utils/permission';
 const Home = lazy(() => import('@/pages/Home').then((m) => ({ default: m.Home })));
 const PostDetail = lazy(() => import('@/pages/PostDetail').then((m) => ({ default: m.PostDetail })));
 const TagPage = lazy(() => import('@/pages/TagPage').then((m) => ({ default: m.TagPage })));
+const ArchivePage = lazy(() => import('@/pages/ArchivePage').then((m) => ({ default: m.ArchivePage })));
 const About = lazy(() => import('@/pages/About').then((m) => ({ default: m.About })));
 const NotFound = lazy(() => import('@/pages/NotFound').then((m) => ({ default: m.NotFound })));
 const AdminLogin = lazy(() => import('@/pages/admin/Login').then((m) => ({ default: m.AdminLogin })));
@@ -160,6 +161,8 @@ export const router = createBrowserRouter([
       { index: true, element: <SuspensePage><Home /></SuspensePage> },
       { path: 'post/:slug', element: <SuspensePage><PostDetail /></SuspensePage> },
       { path: 'tag/:slug', element: <SuspensePage><TagPage /></SuspensePage> },
+      { path: 'archive', element: <SuspensePage><ArchivePage /></SuspensePage> },
+      { path: 'archive/:month', element: <SuspensePage><ArchivePage /></SuspensePage> },
       { path: 'about', element: <SuspensePage><About /></SuspensePage> },
       { path: 'friends', element: <SuspensePage><Friends /></SuspensePage> },
       { path: 'profile', element: <SuspensePage><Profile /></SuspensePage> },
