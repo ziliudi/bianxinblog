@@ -957,6 +957,20 @@ async function getSiteConfig(env) {
 }
 
 async function listPosts(env, url) {
+  await ensurePostCategoryColumn(env);
+  const month = url.searchParams.get('month');
+  if (month && /^\\d{4}-\\d{2}$/.test(month)) {
+    const [year, monthNumber] = month.split('-').map(Number);
+    const start = `${month}-01T00:00:00.000Z`;
+    const endDate = new Date(Date.UTC(year, monthNumber, 1));
+    const end = endDate.toISOString();
+    const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
+    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10)));
+    const rows = await env.DB_POSTS.prepare(`SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category FROM posts WHERE status = 'published' AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT ? OFFSET ?`).bind(start, end, limit, (page - 1) * limit).all();
+    const count = await env.DB_POSTS.prepare(`SELECT COUNT(*) AS c FROM posts WHERE status = 'published' AND created_at >= ? AND created_at < ?`).bind(start, end).first();
+    const list = await fillPostTags(env, rows.results || []);
+    return jsonResponseWithCache(0, { list, total: count.c, page, limit }, 'ok', 200, 'public, max-age=300');
+  }
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
   const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10)));
   const tag = url.searchParams.get('tag');
@@ -1040,9 +1054,21 @@ async function listTags(env) {
      FROM tags t
      LEFT JOIN post_tags pt ON t.id = pt.tag_id
      LEFT JOIN posts p ON pt.post_id = p.id AND p.status = 'published'
-     GROUP BY t.id`
+     GROUP BY t.id
+     ORDER BY post_count DESC, t.name ASC`
   ).all();
   return jsonResponseWithCache(0, tags.results || [], 'ok', 200, 'public, max-age=600');
+}
+
+async function listArchives(env) {
+  const rows = await env.DB_POSTS.prepare(`SELECT substr(created_at, 1, 7) AS month, COUNT(*) AS count FROM posts WHERE status = 'published' GROUP BY substr(created_at, 1, 7) ORDER BY month DESC`).all();
+  return jsonResponseWithCache(0, rows.results || [], 'ok', 200, 'public, max-age=600');
+}
+
+async function listCategories(env) {
+  await ensurePostCategoryColumn(env);
+  const rows = await env.DB_POSTS.prepare(`SELECT category AS name, COUNT(*) AS count FROM posts WHERE status = 'published' AND category IS NOT NULL AND TRIM(category) != '' GROUP BY category ORDER BY count DESC, name ASC`).all();
+  return jsonResponse(0, rows.results || []);
 }
 
 async function listPostsByTag(env, path) {
@@ -1484,6 +1510,7 @@ async function getDashboard(request, env, user) {
 }
 
 async function listAdminPosts(request, env, user) {
+  await ensurePostCategoryColumn(env);
   const url = new URL(request.url);
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
   const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10)));
@@ -1494,7 +1521,7 @@ async function listAdminPosts(request, env, user) {
   if (keyword) {
     const like = `%${keyword}%`;
     posts = await env.DB_POSTS.prepare(
-      `SELECT id, title, slug, excerpt, status, views, reading_time, created_at, updated_at
+      `SELECT id, title, slug, excerpt, status, views, reading_time, created_at, updated_at, category
        FROM posts WHERE title LIKE ? OR excerpt LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?`
     )
       .bind(like, like, limit, offset)
@@ -1518,12 +1545,13 @@ async function listAdminPosts(request, env, user) {
 }
 
 async function getAdminPost(request, env, user) {
+  await ensurePostCategoryColumn(env);
   const url = new URL(request.url);
   const id = url.searchParams.get('id')
     ? parseInt(url.searchParams.get('id'), 10)
     : parseInt(request.url.split('/').pop(), 10);
   const post = await env.DB_POSTS.prepare(
-    `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at
+    `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category
      FROM posts WHERE id = ?`
   )
     .bind(id)
@@ -1643,7 +1671,19 @@ async function importExternalImage(request, env, user) {
   return jsonResponse(0, { key, url: mediaUrl(key) }, '图片已保存');
 }
 
+let postCategoryColumnReady = false;
+async function ensurePostCategoryColumn(env) {
+  if (postCategoryColumnReady) return;
+  try {
+    await env.DB_POSTS.prepare("ALTER TABLE posts ADD COLUMN category TEXT NOT NULL DEFAULT ''").run();
+  } catch (error) {
+    if (!String(error && error.message || error).toLowerCase().includes('duplicate column')) throw error;
+  }
+  postCategoryColumnReady = true;
+}
+
 async function createPost(request, env, user) {
+  await ensurePostCategoryColumn(env);
   const body = await request.json();
   const title = String(body.title || '').trim();
   let slug = String(body.slug || '').trim();
@@ -1651,6 +1691,7 @@ async function createPost(request, env, user) {
   const excerpt = body.excerpt ? String(body.excerpt).trim() : content.slice(0, 160);
   const cover = body.coverBase64 || null;
   const tagIds = body.tagIds || [];
+  const category = String(body.category || '').trim().slice(0, 60);
   const status = body.status === 'draft' ? 'draft' : 'published';
 
   if (!title || !content) return jsonResponse(400, null, '标题和内容必填');
@@ -1660,9 +1701,9 @@ async function createPost(request, env, user) {
   const time = now();
   try {
     const result = await env.DB_POSTS.prepare(
-      'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, reading_time, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, reading_time, created_at, updated_at, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
-      .bind(title, slug, excerpt, content, cover, user.id, status, readingTime(content), time, time)
+      .bind(title, slug, excerpt, content, cover, user.id, status, readingTime(content), time, time, category)
       .run();
     const postId = result.meta ? result.meta.last_row_id : null;
 
@@ -1682,6 +1723,7 @@ async function createPost(request, env, user) {
 }
 
 async function updatePost(request, env, user) {
+  await ensurePostCategoryColumn(env);
   const id = parseInt(request.url.split('/').pop(), 10);
   const body = await request.json();
   const updates = [];
@@ -1712,6 +1754,10 @@ async function updatePost(request, env, user) {
   if (body.status !== undefined) {
     updates.push("status = ?");
     params.push(body.status === 'draft' ? 'draft' : 'published');
+  }
+  if (body.category !== undefined) {
+    updates.push('category = ?');
+    params.push(String(body.category || '').trim().slice(0, 60));
   }
   if (updates.length === 0) return jsonResponse(400, null, '无更新内容');
 
@@ -7987,6 +8033,8 @@ export default {
       if (method === 'GET' && path === '/api/v1/site') return await getSiteConfig(env);
       if (method === 'GET' && path === '/manifest.json') return await getManifest(env, request.url);
       if (method === 'GET' && path === '/api/v1/posts') return await listPosts(env, url);
+      if (method === 'GET' && path === '/api/v1/archives') return await listArchives(env);
+      if (method === 'GET' && path === '/api/v1/categories') return await listCategories(env);
 
       // 短链接解析（无需认证，用于解析网易云分享短链接 163cn.tv）
       if (method === 'GET' && path === '/api/v1/resolve-url') return await resolveUrl(request);
