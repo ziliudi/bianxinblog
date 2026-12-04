@@ -959,7 +959,7 @@ async function getSiteConfig(env) {
 async function listPosts(env, url) {
   await ensurePostCategoryColumn(env);
   const month = url.searchParams.get('month');
-  if (month && /^\\d{4}-\\d{2}$/.test(month)) {
+  if (month && /^\d{4}-\d{2}$/.test(month)) {
     const [year, monthNumber] = month.split('-').map(Number);
     const start = `${month}-01T00:00:00.000Z`;
     const endDate = new Date(Date.UTC(year, monthNumber, 1));
@@ -983,7 +983,7 @@ async function listPosts(env, url) {
     const tagRow = await env.DB_POSTS.prepare('SELECT id FROM tags WHERE slug = ?').bind(tag).first();
     if (!tagRow) return jsonResponse(0, { list: [], total: 0, page, limit });
     posts = await env.DB_POSTS.prepare(
-      `SELECT p.id, p.title, p.slug, p.excerpt, p.content, p.cover_base64, p.author_id, p.status, p.views, p.reading_time, p.created_at, p.updated_at
+      `SELECT p.id, p.title, p.slug, p.excerpt, p.content, p.cover_base64, p.author_id, p.status, p.views, p.reading_time, p.created_at, p.updated_at, p.category
        FROM posts p
        JOIN post_tags pt ON p.id = pt.post_id
        WHERE pt.tag_id = ? AND p.status = 'published'
@@ -1037,7 +1037,7 @@ async function fillPostTags(env, posts) {
 async function getPost(env, path) {
   const slug = path.replace('/api/v1/posts/', '');
   const post = await env.DB_POSTS.prepare(
-    `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at
+    `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category
      FROM posts WHERE slug = ? AND status = 'published'`
   )
     .bind(slug)
@@ -1533,7 +1533,7 @@ async function listAdminPosts(request, env, user) {
       .first();
   } else {
     posts = await env.DB_POSTS.prepare(
-      `SELECT id, title, slug, excerpt, status, views, reading_time, created_at, updated_at
+      `SELECT id, title, slug, excerpt, status, views, reading_time, created_at, updated_at, category
        FROM posts ORDER BY created_at DESC LIMIT ? OFFSET ?`
     )
       .bind(limit, offset)
