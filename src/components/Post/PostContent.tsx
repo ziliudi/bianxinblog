@@ -16,6 +16,125 @@ import { ImageLightbox } from '@/components/Common/ImageLightbox';
 import { LazyImage } from '@/components/Common/LazyImage';
 import type { HeadingItem } from './TableOfContents';
 
+
+/**
+ * 将 ReactMarkdown 默认不会渲染的 HTML raw 节点转换为 HAST。
+ * 使用浏览器的惰性 DOMParser 解析片段；脚本和事件属性不会被执行，
+ * 后续仍必须经过 rehype-sanitize。
+ */
+function rehypeRawBrowser() {
+  const safeStyleProperties = new Set([
+    'color', 'background-color', 'font-size', 'font-weight', 'font-style',
+    'text-align', 'text-decoration', 'text-indent', 'line-height',
+    'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+    'width', 'max-width', 'min-width', 'height', 'max-height', 'vertical-align',
+    'border', 'border-width', 'border-style', 'border-color', 'border-radius',
+    'display', 'float', 'clear', 'list-style-type', 'white-space',
+  ]);
+
+  const toPropertyName = (name: string) => {
+    if (name === 'class') return 'className';
+    if (name === 'for') return 'htmlFor';
+    return name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  };
+
+  const parseSafeStyle = (value: string) => {
+    const style: Record<string, string> = {};
+    for (const declaration of value.split(';')) {
+      const colon = declaration.indexOf(':');
+      if (colon < 1) continue;
+      const name = declaration.slice(0, colon).trim().toLowerCase();
+      const cssValue = declaration.slice(colon + 1).trim();
+      if (
+        !safeStyleProperties.has(name) ||
+        !cssValue ||
+        cssValue.length > 160 ||
+        /[<>]|url\s*\(|expression\s*\(|javascript:|@import|behavior\s*:|-moz-binding/i.test(cssValue)
+      ) continue;
+      const property = name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+      style[property] = cssValue;
+    }
+    return Object.keys(style).length ? style : undefined;
+  };
+
+  const convertNode = (node: Node): any => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return { type: 'text', value: node.nodeValue || '' };
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return null;
+
+    const element = node as Element;
+    const properties: Record<string, any> = {};
+    for (const attribute of Array.from(element.attributes)) {
+      const name = attribute.name.toLowerCase();
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'nonce') continue;
+      if (name === 'style') {
+        const safeStyle = parseSafeStyle(attribute.value);
+        if (safeStyle) properties.style = safeStyle;
+        continue;
+      }
+      const property = toPropertyName(name);
+      properties[property] = ['width', 'height', 'tabindex', 'colspan', 'rowspan', 'cellpadding', 'cellspacing', 'border'].includes(name)
+        ? Number.isFinite(Number(attribute.value)) ? Number(attribute.value) : attribute.value
+        : attribute.value;
+    }
+
+    return {
+      type: 'element',
+      tagName: element.tagName.toLowerCase(),
+      properties,
+      children: Array.from(element.childNodes).map(convertNode).filter(Boolean),
+    };
+  };
+
+  return (tree: any) => {
+    // SSR 环境没有 DOMParser；保留 raw 节点交给 sanitize 移除，避免服务端渲染崩溃。
+    if (typeof DOMParser === 'undefined') return;
+    const visit = (parent: any) => {
+      if (!Array.isArray(parent.children)) return;
+      const next: any[] = [];
+      for (const child of parent.children) {
+        if (child.type === 'raw' && typeof child.value === 'string') {
+          const parsed = new DOMParser().parseFromString(child.value, 'text/html');
+          next.push(...Array.from(parsed.body.childNodes).map(convertNode).filter(Boolean));
+        } else {
+          visit(child);
+          next.push(child);
+        }
+      }
+      parent.children = next;
+    };
+    visit(tree);
+  };
+}
+
+/** 仅允许常见可信视频平台的 iframe，其他嵌入节点交由安全过滤移除。 */
+function rehypeAllowSafeEmbeds() {
+  const allowedHosts = new Set([
+    'www.youtube.com', 'youtube.com', 'www.youtube-nocookie.com',
+    'youtube-nocookie.com', 'player.vimeo.com',
+  ]);
+  return (tree: any) => {
+    const visit = (parent: any) => {
+      if (!Array.isArray(parent.children)) return;
+      parent.children = parent.children.filter((child: any) => {
+        if (child.type === 'element' && child.tagName === 'iframe') {
+          try {
+            const url = new URL(String(child.properties?.src || ''));
+            if (url.protocol !== 'https:' || !allowedHosts.has(url.hostname)) return false;
+          } catch {
+            return false;
+          }
+        }
+        visit(child);
+        return true;
+      });
+    };
+    visit(tree);
+  };
+}
+
 interface PostContentProps {
   content: string;
   onHeadingsExtracted?: (headings: HeadingItem[]) => void;
@@ -183,17 +302,30 @@ export function PostContent({ content, onHeadingsExtracted }: PostContentProps) 
   }, [enableLatex]);
 
   const sanitizeSchema = useMemo(() => {
-    if (!enableLatex) return undefined;
+    const mathTags = enableLatex ? [
+      'math', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'msqrt', 'mroot',
+      'mrow', 'mtable', 'mtr', 'mtd', 'merror', 'mpadded', 'mphantom',
+      'menclose', 'annotation', 'semantics', 'mprescripts', 'none', 'mtext',
+    ] : [];
     return {
       ...defaultSchema,
       tagNames: [
         ...(defaultSchema.tagNames || []),
-        'math', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'msqrt', 'mroot',
-        'mrow', 'mtable', 'mtr', 'mtd', 'merror', 'mpadded', 'mphantom',
-        'menclose', 'annotation', 'semantics', 'mprescripts', 'none', 'mtext',
+        'div', 'span', 'figure', 'figcaption', 'picture', 'source',
+        'video', 'audio', 'iframe',
+        ...mathTags,
       ],
       attributes: {
         ...defaultSchema.attributes,
+        '*': [...((defaultSchema.attributes && defaultSchema.attributes['*']) || []), 'className', 'title', 'style', 'align', 'dir', 'lang'],
+        img: [...((defaultSchema.attributes && defaultSchema.attributes.img) || []), 'width', 'height', 'loading', 'decoding', 'srcSet'],
+        iframe: ['src', 'width', 'height', 'title', 'allow', 'allowFullScreen', 'loading', 'referrerPolicy'],
+        video: ['src', 'poster', 'width', 'height', 'controls', 'loop', 'muted', 'preload'],
+        audio: ['src', 'controls', 'loop', 'muted', 'preload'],
+        source: ['src', 'srcSet', 'type', 'media'],
+        table: [...((defaultSchema.attributes && defaultSchema.attributes.table) || []), 'width', 'border', 'cellPadding', 'cellSpacing'],
+        td: [...((defaultSchema.attributes && defaultSchema.attributes.td) || []), 'colSpan', 'rowSpan', 'width', 'height', 'align', 'valign'],
+        th: [...((defaultSchema.attributes && defaultSchema.attributes.th) || []), 'colSpan', 'rowSpan', 'width', 'height', 'align', 'valign'],
         // 允许 KaTeX 输出的 span 携带 className（如 katex, katex-mathml, katex-html 等）
         span: [...((defaultSchema.attributes && defaultSchema.attributes['*']) || []), 'className', 'style', 'ariaHidden'],
         // 允许 MathML 元素携带 className
@@ -230,11 +362,10 @@ export function PostContent({ content, onHeadingsExtracted }: PostContentProps) 
     if (latexPlugins?.rehypeKatex) {
       plugins.push([latexPlugins.rehypeKatex, { output: 'html' }]);
     }
-    if (sanitizeSchema) {
-      plugins.push([rehypeSanitize, sanitizeSchema]);
-    } else {
-      plugins.push(rehypeSanitize);
-    }
+    // ReactMarkdown 默认不解析 raw HTML；先转为 HAST，再限制 iframe 来源并安全过滤。
+    plugins.push(rehypeRawBrowser);
+    plugins.push(rehypeAllowSafeEmbeds);
+    plugins.push([rehypeSanitize, sanitizeSchema]);
     plugins.push(rehypeHighlight);
     return plugins;
   }, [latexPlugins, sanitizeSchema]);
