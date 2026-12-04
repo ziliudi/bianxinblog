@@ -32,6 +32,15 @@ interface BackupPayload {
 
 const importedImageCache = new Map<string, string>();
 
+// Blogger 的 HTML 内容在 Atom XML 中通常以转义文本保存；先由 HTML parser 解码实体，
+// 再提取纯文本，避免摘要出现字面量 &nbsp;、标签实体等内容。
+function htmlToPlainText(html: string): string {
+  const parseText = (value: string) => new DOMParser().parseFromString(value, 'text/html').body.textContent || '';
+  let text = parseText(String(html || ''));
+  if (/<\/?[a-z][^>]*>/i.test(text)) text = parseText(text);
+  return text.replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 function parseBloggerXml(xml: string): BackupPost[] {
   const source = xml.replace(/^\uFEFF/, '').trim();
   if (!source) throw new Error('选择的文件内容为空，请重新选择 feed.atom 文件');
@@ -103,7 +112,7 @@ function parseBloggerXml(xml: string): BackupPost[] {
     const image = content.match(/<img\b[^>]*\bsrc=["']([^"']+)["']/i)?.[1] || '';
     const slugPart = entryId.split('-').pop() || '';
     const slug = title.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'blogger-' + (posts.length + 1);
-    const plainText = content.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    const plainText = htmlToPlainText(content);
     posts.push({
       id: posts.length + 1,
       title,
