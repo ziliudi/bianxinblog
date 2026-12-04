@@ -1705,7 +1705,7 @@ export function AdminPosts() {
             display: { xs: 'flex', sm: 'none' },
             position: 'fixed',
             right: 16,
-            bottom: 'calc(16px + env(safe-area-inset-bottom))',
+            bottom: 'calc(88px + env(safe-area-inset-bottom))',
             zIndex: 1150,
             flexDirection: 'column',
             alignItems: 'flex-end',
@@ -1780,6 +1780,41 @@ export function AdminPosts() {
         document.body
       )}
     </Box>
+
+    {/* 移动端固定保存栏：不随长文编辑区滚动，随时可以保存 */}
+    {createPortal(
+      <Paper
+        elevation={8}
+        sx={{
+          display: { xs: 'block', sm: 'none' },
+          position: 'fixed',
+          left: 0,
+          right: 0,
+          bottom: 0,
+          zIndex: 1150,
+          px: 2,
+          pt: 1.25,
+          pb: 'calc(12px + env(safe-area-inset-bottom))',
+          borderRadius: 0,
+          borderTop: '1px solid',
+          borderColor: 'divider',
+          bgcolor: 'background.paper',
+        }}
+      >
+        <Button
+          variant="contained"
+          fullWidth
+          size="large"
+          startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <Save />}
+          onClick={handleSave}
+          disabled={saving}
+          sx={{ minHeight: 48, borderRadius: 2 }}
+        >
+          {saving ? '保存中...' : '保存文章'}
+        </Button>
+      </Paper>,
+      document.body
+    )}
 
     {/* AI 侧边栏抽屉：小屏覆盖，大屏持久推内容 */}
     <Drawer
