@@ -191,26 +191,30 @@ async function localizeExternalImages(post: BackupPost): Promise<BackupPost> {
 }
 
 
-type UpdateRelease = { tag_name: string; name?: string; body?: string; assets?: { name: string }[] };
+type UpdateRelease = { tag_name: string; name?: string; body?: string; draft?: boolean; prerelease?: boolean; assets?: { name: string }[] };
 function BlogUpdateSettings() {
   const [frequency, setFrequency] = useState<'daily' | 'weekly' | 'off'>(() => {
-    try { return JSON.parse(localStorage.getItem('bx-update-frequency') || '"daily"'); } catch { return 'daily'; }
+    try {
+      const value = JSON.parse(localStorage.getItem('bx-update-frequency') || '"daily"');
+      return value === 'weekly' || value === 'off' ? value : 'daily';
+    } catch { return 'daily'; }
   });
   const [status, setStatus] = useState<'idle' | 'checking' | 'current' | 'available' | 'error'>('idle');
   const [release, setRelease] = useState<UpdateRelease | null>(null);
   const [message, setMessage] = useState('');
   const [lastCheck, setLastCheck] = useState(Number(localStorage.getItem('bx-update-last-check') || 0));
+  const checkingRef = useRef(false);
 
   const check = async () => {
+    if (checkingRef.current) return;
+    checkingRef.current = true;
     setStatus('checking');
     setMessage('');
-    // Record every attempt, including failures, to prevent repeated requests during rate limiting.
     const attemptedAt = Date.now();
-    localStorage.setItem('bx-update-last-check', String(attemptedAt));
-    setLastCheck(attemptedAt);
+    localStorage.setItem('bx-update-last-attempt', String(attemptedAt));
     try {
       const [installedRes, releasesRes] = await Promise.all([
-        fetch('/version.json?check=' + attemptedAt, { cache: 'no-store' }),
+        fetch('/version.json', { cache: 'no-store' }),
         fetch('/api/updates/latest', { cache: 'no-store' }),
       ]);
       const readJson = async <T,>(response: Response, label: string): Promise<T> => {
@@ -221,26 +225,35 @@ function BlogUpdateSettings() {
         } catch {
           const preview = raw.trim().slice(0, 80).replace(/\\s+/g, ' ');
           if (/<!doctype html|<html/i.test(raw) || contentType.includes('text/html')) {
-            throw new Error(label + '返回了网页而不是 JSON（HTTP ' + response.status + '）。这通常表示当前博客部署尚未包含版本检查 Worker，请通过 BianXinDeploy 更新博客后重试。');
+            throw new Error(label + '返回了网页而不是 JSON（HTTP ' + response.status + '）。请先通过 BianXinDeploy 更新博客 Worker。');
           }
           throw new Error(label + '返回的数据格式无效（HTTP ' + response.status + '）：' + preview);
         }
       };
-      const payload = await readJson<{ code?: number; data?: { release?: UpdateRelease; status?: number; detail?: string }; msg?: string }>(releasesRes, '更新查询接口');
-      if (!releasesRes.ok || !payload.data?.release) {
-        const detail = payload.data?.detail ? '（' + payload.data.detail.slice(0, 220) + '）' : '';
-        throw new Error((payload.msg || '更新服务暂时不可用') + (payload.data?.status ? ' HTTP ' + payload.data.status : '') + detail);
+      if (!installedRes.ok) throw new Error('当前版本信息读取失败（HTTP ' + installedRes.status + '），请确认部署中包含 version.json。');
+      const current = await readJson<{ commit?: string }>(installedRes, '当前版本信息接口');
+      const payload = await readJson<{ code?: number; data?: { release?: UpdateRelease; stale?: boolean; warning?: string; status?: number; detail?: string; rateLimitRemaining?: string; rateLimitReset?: string }; msg?: string }>(releasesRes, '更新查询接口');
+      if (!releasesRes.ok || payload.code !== 0 || !payload.data?.release) {
+        const detail = payload.data?.detail ? '（' + payload.data.detail.slice(0, 180) + '）' : '';
+        const reset = payload.data?.rateLimitReset ? '；GitHub 额度预计于 ' + new Date(Number(payload.data.rateLimitReset) * 1000).toLocaleTimeString() + ' 重置' : '';
+        throw new Error((payload.msg || '更新服务暂时不可用') + (payload.data?.status ? ' HTTP ' + payload.data.status : '') + detail + reset);
       }
       const latest = payload.data.release;
-      if (!latest.body) throw new Error('Release 缺少版本提交信息，无法比较版本');
-      const current = installedRes.ok ? await readJson<{ commit?: string }>(installedRes, '当前版本信息接口') : {};
-      const latestCommit = latest.body.match(/Commit:\\s*([a-f0-9]{40})/i)?.[1];
-      if (!latestCommit || !current.commit) throw new Error('当前版本或最新版本信息不完整，无法安全比较');
-      setRelease(latestCommit === current.commit ? null : latest);
-      setStatus(latestCommit === current.commit ? 'current' : 'available');
+      const latestCommit = latest.body?.match(/Commit:\\s*([a-f0-9]{40})/i)?.[1];
+      if (!latestCommit || !current.commit || !/^[a-f0-9]{40}$/i.test(current.commit)) {
+        throw new Error('当前版本或最新正式版缺少有效的 40 位 Commit 信息，无法安全比较版本。');
+      }
+      const isCurrent = latestCommit.toLowerCase() === current.commit.toLowerCase();
+      setRelease(isCurrent ? null : latest);
+      setStatus(isCurrent ? 'current' : 'available');
+      if (payload.data.stale && payload.data.warning) setMessage(payload.data.warning);
+      localStorage.setItem('bx-update-last-check', String(attemptedAt));
+      setLastCheck(attemptedAt);
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));
       setStatus('error');
+    } finally {
+      checkingRef.current = false;
     }
   };
 
@@ -249,8 +262,12 @@ function BlogUpdateSettings() {
     if (frequency === 'off') return;
     const period = frequency === 'daily' ? 86400000 : 604800000;
     const runIfDue = () => {
-      const last = Number(localStorage.getItem('bx-update-last-check') || 0);
-      if (!last || Date.now() - last >= period) void check();
+      const lastSuccess = Number(localStorage.getItem('bx-update-last-check') || 0);
+      const lastAttempt = Number(localStorage.getItem('bx-update-last-attempt') || 0);
+      if ((!lastSuccess || Date.now() - lastSuccess >= period) &&
+          (!lastAttempt || Date.now() - lastAttempt >= 15 * 60 * 1000)) {
+        void check();
+      }
     };
     runIfDue();
     const timer = window.setInterval(runIfDue, 60000);
@@ -266,7 +283,7 @@ function BlogUpdateSettings() {
   return <Box sx={{ mt: 3 }}>
     <Divider sx={{ mb: 2 }} />
     <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>检查更新</Typography>
-    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>自动检查只负责提醒，不会自动部署。查询通过本站服务端代理并缓存，避免浏览器直接请求 GitHub API。</Typography>
+    <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>自动检查只负责提醒，不会自动部署。版本信息由服务端共享缓存，每 12 小时最多主动同步一次 GitHub；手动检查优先读取缓存，不会每次都消耗 GitHub API 额度。</Typography>
     <FormControlLabel control={<Switch checked={frequency === 'daily'} onChange={e => setFrequency(e.target.checked ? 'daily' : 'off')} />} label="每天自动检查" />
     <FormControlLabel control={<Switch checked={frequency === 'weekly'} onChange={e => setFrequency(e.target.checked ? 'weekly' : 'off')} />} label="每周自动检查" />
     <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', mt: 1 }}>
@@ -274,11 +291,11 @@ function BlogUpdateSettings() {
       {status === 'current' && <Typography variant="body2" color="success.main">当前已是最新版本</Typography>}
       {status === 'available' && release && <Button variant="contained" onClick={deploy}>发现新版本 {release.name || release.tag_name} · 立即更新</Button>}
       {status === 'error' && <Typography variant="body2" color="error">{message}</Typography>}
+      {status !== 'error' && message && <Typography variant="body2" color="warning.main">{message}</Typography>}
     </Box>
-    {lastCheck > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>上次检查：{new Date(lastCheck).toLocaleString()}</Typography>}
+    {lastCheck > 0 && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>上次成功检查：{new Date(lastCheck).toLocaleString()}</Typography>}
   </Box>;
 }
-
 export function AdvancedSettings() {
   const { enqueueSnackbar } = useSnackbar();
   const site = useSiteStore();
