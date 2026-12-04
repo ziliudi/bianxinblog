@@ -1000,7 +1000,7 @@ async function listPosts(env, url) {
     total = countRow.c;
   } else {
     posts = await env.DB_POSTS.prepare(
-      `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at
+      `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category
        FROM posts WHERE status = 'published' ORDER BY created_at DESC LIMIT ? OFFSET ?`
     )
       .bind(limit, offset)
@@ -1035,6 +1035,7 @@ async function fillPostTags(env, posts) {
 }
 
 async function getPost(env, path) {
+  await ensurePostCategoryColumn(env);
   const slug = path.replace('/api/v1/posts/', '');
   const post = await env.DB_POSTS.prepare(
     `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category
