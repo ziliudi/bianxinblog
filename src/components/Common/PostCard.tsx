@@ -21,6 +21,13 @@ import { buildPostCardOutput } from '@/utils/themeRenderers';
 import { mergeCardTheme } from '@/utils/postCardTheme';
 import { useThemeConfigStore, getActiveColors } from '@/stores/themeConfigStore';
 
+function formatPostExcerpt(value: string): string {
+  const parseText = (html: string) => new DOMParser().parseFromString(html, 'text/html').body.textContent || '';
+  let text = parseText(String(value || ''));
+  if (/<\/?[a-z][^>]*>/i.test(text)) text = parseText(text);
+  return text.replace(/[\u00a0\u2007\u202f]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 interface PostCardProps {
   post: Post;
   theme?: PostCardThemeConfig;
@@ -100,6 +107,7 @@ function adaptThemeForLayout(theme: PostCardThemeConfig, forcedLayout?: 'overlay
 }
 
 export function PostCard({ post, theme, forcedLayout, height, index }: PostCardProps) {
+  const excerpt = formatPostExcerpt(post.excerpt);
   const { config } = useSiteStore();
   const themeConfig = useThemeConfigStore();
   const activeColors = getActiveColors(themeConfig);
@@ -141,7 +149,7 @@ export function PostCard({ post, theme, forcedLayout, height, index }: PostCardP
                     </Typography>
                     {cardTheme.showExcerpt && (
                       <Typography variant="body2" sx={output.excerpt}>
-                        {post.excerpt}
+                        {excerpt}
                       </Typography>
                     )}
                     {cardTheme.showMeta && <CardMeta post={post} sx={output.meta} />}
@@ -187,7 +195,7 @@ export function PostCard({ post, theme, forcedLayout, height, index }: PostCardP
                   </Typography>
                   {cardTheme.showExcerpt && (
                     <Typography variant="body2" sx={output.excerpt}>
-                      {post.excerpt}
+                      {excerpt}
                     </Typography>
                   )}
                   {cardTheme.showMeta && <CardMeta post={post} sx={output.meta} />}
@@ -207,7 +215,7 @@ export function PostCard({ post, theme, forcedLayout, height, index }: PostCardP
                   </Typography>
                   {cardTheme.showExcerpt && (
                     <Typography variant="body1" sx={output.excerpt}>
-                      {post.excerpt}
+                      {excerpt}
                     </Typography>
                   )}
                   {cardTheme.showMeta && <CardMeta post={post} sx={output.meta} />}
@@ -265,7 +273,7 @@ export function PostCard({ post, theme, forcedLayout, height, index }: PostCardP
                     </Typography>
                     {cardTheme.showExcerpt && (
                       <Typography variant="body2" sx={output.excerpt}>
-                        {post.excerpt}
+                        {excerpt}
                       </Typography>
                     )}
                     {cardTheme.showMeta && <CardMeta post={post} sx={output.meta} />}
@@ -334,7 +342,7 @@ export function PostCard({ post, theme, forcedLayout, height, index }: PostCardP
                 {post.title}
               </Typography>
               <Typography variant="body2" sx={{ ...(output?.excerpt ?? {}), mb: 1.5, flexGrow: 0, lineHeight: 1.6, fontSize: { xs: '0.875rem', sm: '1rem' }, overflowWrap: 'break-word', overflow: 'hidden' }}>
-                {post.excerpt}
+                {excerpt}
               </Typography>
               <CardMeta post={post} sx={{ ...(output?.meta ?? {}), color: 'text.secondary' }} />
               <Box
@@ -447,7 +455,7 @@ export function PostCard({ post, theme, forcedLayout, height, index }: PostCardP
               {post.title}
             </Typography>
             <Typography variant="body1" color="text.secondary" sx={{ mb: 2, lineHeight: 1.7, fontSize: { xs: '0.875rem', sm: '1rem' }, overflowWrap: 'break-word', display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-              {post.excerpt}
+              {excerpt}
             </Typography>
             <CardMeta post={post} sx={{ color: 'text.secondary', mt: 'auto' }} />
           </CardContent>
