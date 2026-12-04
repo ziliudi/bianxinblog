@@ -300,16 +300,18 @@ export function PostContent({ content, onHeadingsExtracted }: PostContentProps) 
   }, [enableLatex]);
 
   const sanitizeSchema = useMemo(() => {
-    if (!enableLatex) return undefined;
+    const mathTags = enableLatex ? [
+      'math', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'msqrt', 'mroot',
+      'mrow', 'mtable', 'mtr', 'mtd', 'merror', 'mpadded', 'mphantom',
+      'menclose', 'annotation', 'semantics', 'mprescripts', 'none', 'mtext',
+    ] : [];
     return {
       ...defaultSchema,
       tagNames: [
         ...(defaultSchema.tagNames || []),
         'div', 'span', 'figure', 'figcaption', 'picture', 'source',
         'video', 'audio', 'iframe',
-        'math', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'msqrt', 'mroot',
-        'mrow', 'mtable', 'mtr', 'mtd', 'merror', 'mpadded', 'mphantom',
-        'menclose', 'annotation', 'semantics', 'mprescripts', 'none', 'mtext',
+        ...mathTags,
       ],
       attributes: {
         ...defaultSchema.attributes,
@@ -361,11 +363,7 @@ export function PostContent({ content, onHeadingsExtracted }: PostContentProps) 
     // ReactMarkdown 默认不解析 raw HTML；先转为 HAST，再限制 iframe 来源并安全过滤。
     plugins.push(rehypeRawBrowser);
     plugins.push(rehypeAllowSafeEmbeds);
-    if (sanitizeSchema) {
-      plugins.push([rehypeSanitize, sanitizeSchema]);
-    } else {
-      plugins.push(rehypeSanitize);
-    }
+    plugins.push([rehypeSanitize, sanitizeSchema]);
     plugins.push(rehypeHighlight);
     return plugins;
   }, [latexPlugins, sanitizeSchema]);
