@@ -185,12 +185,12 @@ async function verifyJWT(token, secret) {
 // ---------- 数据库辅助 ----------
 
 function ensureDbConfig(env) {
-  if (!env || !env.DB_CONFIG || typeof env.DB_CONFIG.prepare !== 'function') {
-    const hasBinding = env && !!env.DB_CONFIG;
-    const bindingType = hasBinding ? typeof env.DB_CONFIG : 'missing';
-    const hasPrepare = hasBinding && typeof env.DB_CONFIG.prepare === 'function';
+  if (!env || !env.DB_MAIN || typeof env.DB_MAIN.prepare !== 'function') {
+    const hasBinding = env && !!env.DB_MAIN;
+    const bindingType = hasBinding ? typeof env.DB_MAIN : 'missing';
+    const hasPrepare = hasBinding && typeof env.DB_MAIN.prepare === 'function';
     throw new Error(
-      `D1 数据库绑定 DB_CONFIG 未配置或无效（binding=${hasBinding}, type=${bindingType}, hasPrepare=${hasPrepare}），请在 Cloudflare Dashboard 中绑定后重新部署。`
+      `D1 数据库绑定 DB_MAIN 未配置或无效（binding=${hasBinding}, type=${bindingType}, hasPrepare=${hasPrepare}），请在 Cloudflare Dashboard 中绑定后重新部署。`
     );
   }
 }
@@ -615,19 +615,19 @@ function isBindingError(err) {
 }
 
 function getBindingDebugInfo(env, err) {
-  const hasBinding = env && !!env.DB_CONFIG;
+  const hasBinding = env && !!env.DB_MAIN;
   return {
     error: err?.message || '',
     hasBinding,
-    bindingType: hasBinding ? typeof env.DB_CONFIG : 'missing',
-    hasPrepare: hasBinding ? typeof env.DB_CONFIG.prepare === 'function' : false,
+    bindingType: hasBinding ? typeof env.DB_MAIN : 'missing',
+    hasPrepare: hasBinding ? typeof env.DB_MAIN.prepare === 'function' : false,
   };
 }
 
 function getConfigDb(env) {
   ensureDbConfig(env);
   // 对配置类读取使用 first-primary，避免 D1 读副本异步复制导致保存后仍读到旧数据
-  return env.DB_CONFIG.withSession ? env.DB_CONFIG.withSession('first-primary') : env.DB_CONFIG;
+  return env.DB_MAIN.withSession ? env.DB_MAIN.withSession('first-primary') : env.DB_MAIN;
 }
 
 async function getSetting(env, key) {
@@ -670,7 +670,7 @@ async function getCurrentUser(request, env) {
   try {
     const payload = await verifyJWT(token, env.JWT_SECRET);
     if (payload.type !== 'access') return null;
-    const user = await env.DB_USERS.prepare(
+    const user = await env.DB_MAIN.prepare(
       'SELECT id, username, email, avatar_base64, role, status, theme, ui FROM users WHERE id = ?'
     )
       .bind(payload.sub)
@@ -688,7 +688,7 @@ async function resolveAuthIdentity(token, env) {
   try {
     const payload = await verifyJWT(token, env.JWT_SECRET);
     if (payload.type !== 'access') return null;
-    const user = await env.DB_USERS.prepare(
+    const user = await env.DB_MAIN.prepare(
       'SELECT id, username, email, avatar_base64, role, status FROM users WHERE id = ?'
     )
       .bind(payload.sub)
@@ -967,8 +967,8 @@ async function listPosts(env, url) {
     const end = endDate.toISOString();
     const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
     const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10)));
-    const rows = await env.DB_POSTS.prepare(`SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category FROM posts WHERE status = 'published' AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT ? OFFSET ?`).bind(start, end, limit, (page - 1) * limit).all();
-    const count = await env.DB_POSTS.prepare(`SELECT COUNT(*) AS c FROM posts WHERE status = 'published' AND created_at >= ? AND created_at < ?`).bind(start, end).first();
+    const rows = await env.DB_MAIN.prepare(`SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category FROM posts WHERE status = 'published' AND created_at >= ? AND created_at < ? ORDER BY created_at DESC LIMIT ? OFFSET ?`).bind(start, end, limit, (page - 1) * limit).all();
+    const count = await env.DB_MAIN.prepare(`SELECT COUNT(*) AS c FROM posts WHERE status = 'published' AND created_at >= ? AND created_at < ?`).bind(start, end).first();
     const list = await fillPostTags(env, rows.results || []);
     return jsonResponseWithCache(0, { list, total: count.c, page, limit }, 'ok', 200, 'public, max-age=300');
   }
@@ -981,9 +981,9 @@ async function listPosts(env, url) {
   let total;
 
   if (tag) {
-    const tagRow = await env.DB_POSTS.prepare('SELECT id FROM tags WHERE slug = ?').bind(tag).first();
+    const tagRow = await env.DB_MAIN.prepare('SELECT id FROM tags WHERE slug = ?').bind(tag).first();
     if (!tagRow) return jsonResponse(0, { list: [], total: 0, page, limit });
-    posts = await env.DB_POSTS.prepare(
+    posts = await env.DB_MAIN.prepare(
       `SELECT p.id, p.title, p.slug, p.excerpt, p.content, p.cover_base64, p.author_id, p.status, p.views, p.reading_time, p.created_at, p.updated_at, p.category
        FROM posts p
        JOIN post_tags pt ON p.id = pt.post_id
@@ -993,20 +993,20 @@ async function listPosts(env, url) {
     )
       .bind(tagRow.id, limit, offset)
       .all();
-    const countRow = await env.DB_POSTS.prepare(
+    const countRow = await env.DB_MAIN.prepare(
       `SELECT COUNT(*) as c FROM posts p JOIN post_tags pt ON p.id = pt.post_id WHERE pt.tag_id = ? AND p.status = 'published'`
     )
       .bind(tagRow.id)
       .first();
     total = countRow.c;
   } else {
-    posts = await env.DB_POSTS.prepare(
+    posts = await env.DB_MAIN.prepare(
       `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category
        FROM posts WHERE status = 'published' ORDER BY created_at DESC LIMIT ? OFFSET ?`
     )
       .bind(limit, offset)
       .all();
-    const countRow = await env.DB_POSTS.prepare("SELECT COUNT(*) as c FROM posts WHERE status = 'published'").first();
+    const countRow = await env.DB_MAIN.prepare("SELECT COUNT(*) as c FROM posts WHERE status = 'published'").first();
     total = countRow.c;
   }
 
@@ -1019,7 +1019,7 @@ async function fillPostTags(env, posts) {
   if (!posts.length) return posts;
   const ids = posts.map((p) => p.id);
   const placeholders = ids.map(() => '?').join(',');
-  const tagRows = await env.DB_POSTS.prepare(
+  const tagRows = await env.DB_MAIN.prepare(
     `SELECT pt.post_id, t.id, t.name, t.slug, t.color
      FROM post_tags pt
      JOIN tags t ON pt.tag_id = t.id
@@ -1038,7 +1038,7 @@ async function fillPostTags(env, posts) {
 async function getPost(env, path) {
   await ensurePostCategoryColumn(env);
   const slug = path.replace('/api/v1/posts/', '');
-  const post = await env.DB_POSTS.prepare(
+  const post = await env.DB_MAIN.prepare(
     `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category
      FROM posts WHERE slug = ? AND status = 'published'`
   )
@@ -1046,7 +1046,7 @@ async function getPost(env, path) {
     .first();
   if (!post) return jsonResponse(404, null, 'Post not found', 404);
   const list = await fillPostTags(env, [post]);
-  await env.DB_POSTS.prepare('UPDATE posts SET views = views + 1 WHERE id = ?').bind(post.id).run();
+  await env.DB_MAIN.prepare('UPDATE posts SET views = views + 1 WHERE id = ?').bind(post.id).run();
   return jsonResponse(0, list[0]);
 }
 
@@ -1064,7 +1064,7 @@ async function getRssFeed(env, requestUrl) {
   const origin = new URL(requestUrl).origin;
   const siteName = config.siteName || 'XinBlog';
   const description = config.shareDescription || '最新文章订阅';
-  const rows = await env.DB_POSTS.prepare(
+  const rows = await env.DB_MAIN.prepare(
     `SELECT title, slug, excerpt, content, created_at, updated_at
      FROM posts
      WHERE status = 'published'
@@ -1109,7 +1109,7 @@ ${items}
 }
 
 async function listTags(env) {
-  const tags = await env.DB_POSTS.prepare(
+  const tags = await env.DB_MAIN.prepare(
     `SELECT t.id, t.name, t.slug, t.color, COUNT(p.id) as post_count
      FROM tags t
      LEFT JOIN post_tags pt ON t.id = pt.tag_id
@@ -1121,13 +1121,13 @@ async function listTags(env) {
 }
 
 async function listArchives(env) {
-  const rows = await env.DB_POSTS.prepare(`SELECT substr(created_at, 1, 7) AS month, COUNT(*) AS count FROM posts WHERE status = 'published' GROUP BY substr(created_at, 1, 7) ORDER BY month DESC`).all();
+  const rows = await env.DB_MAIN.prepare(`SELECT substr(created_at, 1, 7) AS month, COUNT(*) AS count FROM posts WHERE status = 'published' GROUP BY substr(created_at, 1, 7) ORDER BY month DESC`).all();
   return jsonResponseWithCache(0, rows.results || [], 'ok', 200, 'public, max-age=600');
 }
 
 async function listCategories(env) {
   await ensurePostCategoryColumn(env);
-  const rows = await env.DB_POSTS.prepare(`SELECT category AS name, COUNT(*) AS count FROM posts WHERE category IS NOT NULL AND TRIM(category) != '' GROUP BY category ORDER BY count DESC, name ASC`).all();
+  const rows = await env.DB_MAIN.prepare(`SELECT category AS name, COUNT(*) AS count FROM posts WHERE category IS NOT NULL AND TRIM(category) != '' GROUP BY category ORDER BY count DESC, name ASC`).all();
   return jsonResponse(0, rows.results || []);
 }
 
@@ -1142,7 +1142,7 @@ let rateLimitTableReady = false;
 
 async function ensureRateLimitTable(env) {
   if (rateLimitTableReady) return;
-  await env.DB_USERS.prepare(
+  await env.DB_MAIN.prepare(
     'CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL)'
   ).run();
   rateLimitTableReady = true;
@@ -1155,7 +1155,7 @@ async function ensureRateLimitTable(env) {
 let refreshJtiTableReady = false;
 async function ensureRefreshJtiTable(env) {
   if (refreshJtiTableReady) return;
-  await env.DB_USERS.prepare(
+  await env.DB_MAIN.prepare(
     'CREATE TABLE IF NOT EXISTS refresh_token_jtis (jti TEXT PRIMARY KEY, user_id TEXT, consumed INTEGER NOT NULL DEFAULT 0, created_at TEXT)'
   ).run();
   refreshJtiTableReady = true;
@@ -1174,7 +1174,7 @@ async function checkRateLimit(env, key, limit, windowSec) {
   const nowSec = Math.floor(Date.now() / 1000);
   const bucket = Math.floor(nowSec / windowSec);
   const bucketKey = `rl:${key}:${bucket}`;
-  const db = env.DB_USERS;
+  const db = env.DB_MAIN;
   try {
     await db.prepare(
       'INSERT INTO rate_limits (key, count, window_start) VALUES (?, 1, ?) ON CONFLICT(key) DO UPDATE SET count = rate_limits.count + 1'
@@ -1231,7 +1231,7 @@ async function register(request, env) {
 
   if (authSettings.emailVerification === true) {
     if (!code) return jsonResponse(403, null, '请输入邮箱验证码');
-    const record = await env.DB_USERS.prepare(
+    const record = await env.DB_MAIN.prepare(
       'SELECT code, expires_at FROM verify_codes WHERE email = ?'
     )
       .bind(email)
@@ -1246,7 +1246,7 @@ async function register(request, env) {
     }
     const nowTime = new Date().toISOString();
     if (record.expires_at < nowTime) return jsonResponse(403, null, '验证码已过期');
-    await env.DB_USERS.prepare('DELETE FROM verify_codes WHERE email = ?').bind(email).run();
+    await env.DB_MAIN.prepare('DELETE FROM verify_codes WHERE email = ?').bind(email).run();
   }
 
   // 人机验证统一拦在「发验证码」那一步（sendVerifyCode）。
@@ -1260,13 +1260,13 @@ async function register(request, env) {
   }
 
   // 第一个注册用户自动成为 super_admin
-  const countRow = await env.DB_USERS.prepare('SELECT COUNT(*) as c FROM users').first();
+  const countRow = await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM users').first();
   const role = countRow.c === 0 ? 'super_admin' : 'guest';
 
   const { salt, hash } = await hashPassword(password);
   const time = now();
   try {
-    const result = await env.DB_USERS.prepare(
+    const result = await env.DB_MAIN.prepare(
       'INSERT INTO users (username, email, email_verified, password_hash, password_salt, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
       .bind(username, email, authSettings.emailVerification === true ? 1 : 0, hash, salt, role, 1, time, time)
@@ -1304,7 +1304,7 @@ async function login(request, env) {
     return jsonResponse(429, null, '该账号尝试次数过多，请 10 分钟后再试', 429);
   }
 
-  let user = await env.DB_USERS.prepare(
+  let user = await env.DB_MAIN.prepare(
     'SELECT id, username, email, email_verified, avatar_base64, role, status, password_hash, password_salt FROM users WHERE username = ?'
   )
     .bind(account)
@@ -1312,7 +1312,7 @@ async function login(request, env) {
 
   // 允许使用邮箱登录
   if (!user) {
-    user = await env.DB_USERS.prepare(
+    user = await env.DB_MAIN.prepare(
       'SELECT id, username, email, email_verified, avatar_base64, role, status, password_hash, password_salt FROM users WHERE email = ?'
     )
       .bind(account)
@@ -1339,10 +1339,10 @@ async function login(request, env) {
 
   const tokenHash = await sha256Hex(refreshToken);
   const expiresAt = new Date(refreshExp * 1000).toISOString();
-  await env.DB_USERS.prepare('INSERT INTO refresh_tokens (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)')
+  await env.DB_MAIN.prepare('INSERT INTO refresh_tokens (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)')
     .bind(user.id, tokenHash, expiresAt, now())
     .run();
-  await env.DB_USERS.prepare('INSERT INTO refresh_token_jtis (jti, user_id, consumed, created_at) VALUES (?, ?, 0, ?)')
+  await env.DB_MAIN.prepare('INSERT INTO refresh_token_jtis (jti, user_id, consumed, created_at) VALUES (?, ?, 0, ?)')
     .bind(refreshJti, user.id, now())
     .run();
 
@@ -1370,7 +1370,7 @@ async function refreshToken(request, env) {
     if (payload.type !== 'refresh') throw new Error('Invalid token type');
 
     const tokenHash = await sha256Hex(refreshToken);
-    const row = await env.DB_USERS.prepare('SELECT id, user_id, expires_at FROM refresh_tokens WHERE token_hash = ?')
+    const row = await env.DB_MAIN.prepare('SELECT id, user_id, expires_at FROM refresh_tokens WHERE token_hash = ?')
       .bind(tokenHash)
       .first();
 
@@ -1378,16 +1378,16 @@ async function refreshToken(request, env) {
     // 即被重放 → 判定为被盗用，作废该用户全部会话（强制两端下线）。
     if (!row) {
       const used = payload.jti
-        ? await env.DB_USERS.prepare('SELECT consumed FROM refresh_token_jtis WHERE jti = ?').bind(payload.jti).first()
+        ? await env.DB_MAIN.prepare('SELECT consumed FROM refresh_token_jtis WHERE jti = ?').bind(payload.jti).first()
         : null;
       if (used && used.consumed === 1) {
-        await env.DB_USERS.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').bind(payload.sub).run();
+        await env.DB_MAIN.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').bind(payload.sub).run();
         return jsonResponse(401, null, 'Refresh token reuse detected, all sessions revoked');
       }
       return jsonResponse(401, null, 'Refresh token invalid');
     }
 
-    const user = await env.DB_USERS.prepare(
+    const user = await env.DB_MAIN.prepare(
       'SELECT id, username, email, avatar_base64, role, status FROM users WHERE id = ?'
     )
       .bind(row.user_id)
@@ -1401,9 +1401,9 @@ async function refreshToken(request, env) {
     );
 
     // 刷新后使旧 refresh token 失效（单次使用 + 轮换策略），并标记其 jti 已消费
-    await env.DB_USERS.prepare('DELETE FROM refresh_tokens WHERE token_hash = ?').bind(tokenHash).run();
+    await env.DB_MAIN.prepare('DELETE FROM refresh_tokens WHERE token_hash = ?').bind(tokenHash).run();
     if (payload.jti) {
-      await env.DB_USERS.prepare('UPDATE refresh_token_jtis SET consumed = 1 WHERE jti = ?').bind(payload.jti).run();
+      await env.DB_MAIN.prepare('UPDATE refresh_token_jtis SET consumed = 1 WHERE jti = ?').bind(payload.jti).run();
     }
     const newRefreshJti = crypto.randomUUID();
     const refreshExpSec = nowSec + 30 * 24 * 3600;
@@ -1412,12 +1412,12 @@ async function refreshToken(request, env) {
       env.JWT_SECRET
     );
     const newRefreshTokenHash = await sha256Hex(newRefreshToken);
-    await env.DB_USERS.prepare(
+    await env.DB_MAIN.prepare(
       'INSERT INTO refresh_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)'
     )
       .bind(newRefreshTokenHash, user.id, new Date(refreshExpSec * 1000).toISOString())
       .run();
-    await env.DB_USERS.prepare('INSERT INTO refresh_token_jtis (jti, user_id, consumed, created_at) VALUES (?, ?, 0, ?)')
+    await env.DB_MAIN.prepare('INSERT INTO refresh_token_jtis (jti, user_id, consumed, created_at) VALUES (?, ?, 0, ?)')
       .bind(newRefreshJti, user.id, now())
       .run();
 
@@ -1459,10 +1459,10 @@ async function logout(request, env) {
       const payload = await verifyJWT(token, env.JWT_SECRET);
       if (payload.type === 'refresh') {
         const tokenHash = await sha256Hex(token);
-        await env.DB_USERS.prepare('DELETE FROM refresh_tokens WHERE token_hash = ?').bind(tokenHash).run();
+        await env.DB_MAIN.prepare('DELETE FROM refresh_tokens WHERE token_hash = ?').bind(tokenHash).run();
       } else if (payload.sub) {
         // 若仅提供 access token，则撤销该用户的全部 refresh tokens（兜底安全策略）
-        await env.DB_USERS.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').bind(payload.sub).run();
+        await env.DB_MAIN.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').bind(payload.sub).run();
       }
     } catch {
       // ignore
@@ -1516,7 +1516,7 @@ async function updateUserSettings(request, env, user) {
   params.push(now());
   params.push(user.id);
 
-  await env.DB_USERS.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
+  await env.DB_MAIN.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
   return jsonResponse(0, null, '保存成功');
 }
 
@@ -1547,19 +1547,19 @@ async function getDashboard(request, env, user) {
 
   const [postCount, tagCount, mediaCount, userCount, postsTrend, commentsTrend, likesTrend, usersTrend, mediaTrend, viewsRow] =
     await Promise.all([
-      env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM posts').first().then((r) => r.c),
-      env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM tags').first().then((r) => r.c),
+      env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM posts').first().then((r) => r.c),
+      env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM tags').first().then((r) => r.c),
       listAllMedia(getMediaBucket(env)).then((items) => items.length),
-      env.DB_USERS.prepare('SELECT COUNT(*) as c FROM users').first().then((r) => r.c),
-      countByDay(env.DB_POSTS, 'posts'),
-      countByDay(env.DB_POSTS, 'comments'),
-      countByDay(env.DB_POSTS, 'likes'),
-      countByDay(env.DB_USERS, 'users'),
+      env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM users').first().then((r) => r.c),
+      countByDay(env.DB_MAIN, 'posts'),
+      countByDay(env.DB_MAIN, 'comments'),
+      countByDay(env.DB_MAIN, 'likes'),
+      countByDay(env.DB_MAIN, 'users'),
       listAllMedia(getMediaBucket(env)).then((items) => { const counts = {}; for (const item of items) { const day = item.uploaded.toISOString().slice(0, 10); if (item.uploaded.toISOString() >= sinceIso) counts[day] = (counts[day] || 0) + 1; } return fill(Object.keys(counts).map((day) => ({ day: day, c: counts[day] }))); }),
-      env.DB_POSTS.prepare('SELECT COALESCE(SUM(views),0) AS v FROM posts').first(),
+      env.DB_MAIN.prepare('SELECT COALESCE(SUM(views),0) AS v FROM posts').first(),
     ]);
 
-  const latestPosts = await env.DB_POSTS.prepare(
+  const latestPosts = await env.DB_MAIN.prepare(
     'SELECT id, title, slug, status, created_at FROM posts ORDER BY created_at DESC LIMIT 5'
   ).all();
   return jsonResponse(0, {
@@ -1580,25 +1580,25 @@ async function listAdminPosts(request, env, user) {
   let posts, countRow;
   if (keyword) {
     const like = `%${keyword}%`;
-    posts = await env.DB_POSTS.prepare(
+    posts = await env.DB_MAIN.prepare(
       `SELECT id, title, slug, excerpt, status, views, reading_time, created_at, updated_at, category
        FROM posts WHERE title LIKE ? OR excerpt LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?`
     )
       .bind(like, like, limit, offset)
       .all();
-    countRow = await env.DB_POSTS.prepare(
+    countRow = await env.DB_MAIN.prepare(
       'SELECT COUNT(*) as c FROM posts WHERE title LIKE ? OR excerpt LIKE ?'
     )
       .bind(like, like)
       .first();
   } else {
-    posts = await env.DB_POSTS.prepare(
+    posts = await env.DB_MAIN.prepare(
       `SELECT id, title, slug, excerpt, status, views, reading_time, created_at, updated_at, category
        FROM posts ORDER BY created_at DESC LIMIT ? OFFSET ?`
     )
       .bind(limit, offset)
       .all();
-    countRow = await env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM posts').first();
+    countRow = await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM posts').first();
   }
   const list = await fillPostTags(env, posts.results || []);
   return jsonResponse(0, { list, total: countRow.c, page, limit });
@@ -1610,7 +1610,7 @@ async function getAdminPost(request, env, user) {
   const id = url.searchParams.get('id')
     ? parseInt(url.searchParams.get('id'), 10)
     : parseInt(request.url.split('/').pop(), 10);
-  const post = await env.DB_POSTS.prepare(
+  const post = await env.DB_MAIN.prepare(
     `SELECT id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category
      FROM posts WHERE id = ?`
   )
@@ -1627,7 +1627,7 @@ async function listAdminTags(request, env, user) {
   const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10)));
   const offset = (page - 1) * limit;
 
-  const tags = await env.DB_POSTS.prepare(
+  const tags = await env.DB_MAIN.prepare(
     `SELECT t.id, t.name, t.slug, t.color, COUNT(pt.post_id) as post_count
      FROM tags t
      LEFT JOIN post_tags pt ON t.id = pt.tag_id
@@ -1637,17 +1637,17 @@ async function listAdminTags(request, env, user) {
   )
     .bind(limit, offset)
     .all();
-  const countRow = await env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM tags').first();
+  const countRow = await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM tags').first();
   return jsonResponse(0, { list: tags.results || [], total: countRow.c, page, limit });
 }
 
 async function exportPostBackup(request, env, user) {
   await ensurePostCategoryColumn(env);
-  const posts = await env.DB_POSTS.prepare(
+  const posts = await env.DB_MAIN.prepare(
     'SELECT id, title, slug, excerpt, content, cover_base64, status, views, reading_time, created_at, updated_at, category FROM posts ORDER BY created_at ASC'
   ).all();
-  const tags = await env.DB_POSTS.prepare('SELECT id, name, slug, color FROM tags ORDER BY id ASC').all();
-  const postTags = await env.DB_POSTS.prepare('SELECT post_id, tag_id FROM post_tags').all();
+  const tags = await env.DB_MAIN.prepare('SELECT id, name, slug, color FROM tags ORDER BY id ASC').all();
+  const postTags = await env.DB_MAIN.prepare('SELECT post_id, tag_id FROM post_tags').all();
   return jsonResponse(0, {
     format: 'xinblog-backup',
     version: 1,
@@ -1672,20 +1672,20 @@ async function importPostBackup(request, env, user) {
     const content = String(item.content || '');
     if (!title || !content) { skipped++; continue; }
     let slug = String(item.slug || '').trim() || slugify(title) || `post-${Date.now()}-${imported}`;
-    const exists = await env.DB_POSTS.prepare('SELECT id FROM posts WHERE slug = ?').bind(slug).first();
+    const exists = await env.DB_MAIN.prepare('SELECT id FROM posts WHERE slug = ?').bind(slug).first();
     if (exists) { skipped++; continue; }
     const time = now();
     const createdAt = item.created_at && !Number.isNaN(Date.parse(item.created_at)) ? new Date(item.created_at).toISOString() : time;
     const updatedAt = item.updated_at && !Number.isNaN(Date.parse(item.updated_at)) ? new Date(item.updated_at).toISOString() : createdAt;
     try {
-      const result = await env.DB_POSTS.prepare(
+      const result = await env.DB_MAIN.prepare(
         'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).bind(title, slug, String(item.excerpt || content.slice(0, 160)), content, item.cover || item.cover_base64 || null, user.id, item.status === 'draft' ? 'draft' : 'published', Math.max(0, Number(item.views) || 0), readingTime(content), createdAt, updatedAt, String(item.category || '').trim().slice(0, 60)).run();
       const postId = result.meta ? result.meta.last_row_id : null;
       const tagNames = Array.isArray(item.tags) ? item.tags.map((tag) => typeof tag === 'string' ? tag : tag.name).filter(Boolean) : [];
       const tags = await findOrCreateTags(env, tagNames);
       for (const tag of tags) {
-        await env.DB_POSTS.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(postId, tag.id).run();
+        await env.DB_MAIN.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(postId, tag.id).run();
       }
       imported++;
     } catch (error) {
@@ -1737,7 +1737,7 @@ let postCategoryColumnReady = false;
 async function ensurePostCategoryColumn(env) {
   if (postCategoryColumnReady) return;
   try {
-    await env.DB_POSTS.prepare("ALTER TABLE posts ADD COLUMN category TEXT NOT NULL DEFAULT ''").run();
+    await env.DB_MAIN.prepare("ALTER TABLE posts ADD COLUMN category TEXT NOT NULL DEFAULT ''").run();
   } catch (error) {
     if (!String(error && error.message || error).toLowerCase().includes('duplicate column')) throw error;
   }
@@ -1762,7 +1762,7 @@ async function createPost(request, env, user) {
 
   const time = now();
   try {
-    const result = await env.DB_POSTS.prepare(
+    const result = await env.DB_MAIN.prepare(
       'INSERT INTO posts (title, slug, excerpt, content, cover_base64, author_id, status, reading_time, created_at, updated_at, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     )
       .bind(title, slug, excerpt, content, cover, user.id, status, readingTime(content), time, time, category)
@@ -1770,7 +1770,7 @@ async function createPost(request, env, user) {
     const postId = result.meta ? result.meta.last_row_id : null;
 
     for (const tagId of tagIds) {
-      await env.DB_POSTS.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)')
+      await env.DB_MAIN.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)')
         .bind(postId, tagId)
         .run();
     }
@@ -1828,12 +1828,12 @@ async function updatePost(request, env, user) {
   params.push(id);
 
   try {
-    await env.DB_POSTS.prepare(`UPDATE posts SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
+    await env.DB_MAIN.prepare(`UPDATE posts SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
 
     if (body.tagIds !== undefined) {
-      await env.DB_POSTS.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(id).run();
+      await env.DB_MAIN.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(id).run();
       for (const tagId of body.tagIds) {
-        await env.DB_POSTS.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)')
+        await env.DB_MAIN.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)')
           .bind(id, tagId)
           .run();
       }
@@ -1850,11 +1850,11 @@ async function updatePost(request, env, user) {
 
 async function deletePost(request, env, user) {
   const id = parseInt(request.url.split('/').pop(), 10);
-  await env.DB_POSTS.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(id).run();
   // 删除该文章下所有评论（含楼中楼，先删子再删父，避免外键约束报错）
   await deleteCommentsByPost(env, id);
-  await env.DB_POSTS.prepare('DELETE FROM likes WHERE post_id = ?').bind(id).run();
-  await env.DB_POSTS.prepare('DELETE FROM posts WHERE id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM likes WHERE post_id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM posts WHERE id = ?').bind(id).run();
   return jsonResponse(0, null, '删除成功');
 }
 
@@ -1868,7 +1868,7 @@ async function createTag(request, env, user) {
   if (!slug) slug = `tag-${Date.now()}`;
 
   try {
-    const result = await env.DB_POSTS.prepare('INSERT INTO tags (name, slug, color) VALUES (?, ?, ?)')
+    const result = await env.DB_MAIN.prepare('INSERT INTO tags (name, slug, color) VALUES (?, ?, ?)')
       .bind(name, slug, color)
       .run();
     return jsonResponse(0, { id: result.meta ? result.meta.last_row_id : null, name, slug }, '创建成功');
@@ -1896,7 +1896,7 @@ async function updateTag(request, env, user) {
   params.push(id);
 
   try {
-    await env.DB_POSTS.prepare(`UPDATE tags SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
+    await env.DB_MAIN.prepare(`UPDATE tags SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
     return jsonResponse(0, null, '更新成功');
   } catch (e) {
     if (e.message && e.message.includes('UNIQUE')) {
@@ -1908,8 +1908,8 @@ async function updateTag(request, env, user) {
 
 async function deleteTag(request, env, user) {
   const id = parseInt(request.url.split('/').pop(), 10);
-  await env.DB_POSTS.prepare('DELETE FROM post_tags WHERE tag_id = ?').bind(id).run();
-  await env.DB_POSTS.prepare('DELETE FROM tags WHERE id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM post_tags WHERE tag_id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM tags WHERE id = ?').bind(id).run();
   return jsonResponse(0, null, '删除成功');
 }
 
@@ -1942,7 +1942,7 @@ async function listAdminThemes(request, env, user) {
   const activeThemeId = (await getSetting(env, 'active_theme')) || '';
   let rows = { results: [] };
   try {
-    rows = await env.DB_CONFIG.prepare(
+    rows = await env.DB_MAIN.prepare(
       'SELECT id, name, source, content FROM themes ORDER BY updated_at DESC'
     ).all();
   } catch {
@@ -1976,7 +1976,7 @@ async function listAdminThemes(request, env, user) {
 async function getAdminTheme(request, env, user) {
   const id = new URL(request.url).pathname.split('/').filter(Boolean).pop();
   try {
-    const row = await env.DB_CONFIG.prepare('SELECT content FROM themes WHERE id = ?').bind(id).first();
+    const row = await env.DB_MAIN.prepare('SELECT content FROM themes WHERE id = ?').bind(id).first();
     if (!row) return jsonResponse(404, null, '主题不存在', 404);
     const content = JSON.parse(row.content || '{}');
     return jsonResponse(0, content, 'ok');
@@ -1994,15 +1994,15 @@ async function createAdminTheme(request, env, user) {
     if (!name) return jsonResponse(400, null, '主题名称不能为空');
     const content = JSON.stringify(body);
     const source = body.source || '';
-    const exists = await env.DB_CONFIG.prepare('SELECT id FROM themes WHERE id = ?').bind(id).first();
+    const exists = await env.DB_MAIN.prepare('SELECT id FROM themes WHERE id = ?').bind(id).first();
     if (exists) {
-      await env.DB_CONFIG.prepare(
+      await env.DB_MAIN.prepare(
         'UPDATE themes SET name = ?, source = ?, content = ?, updated_at = ? WHERE id = ?'
       )
         .bind(name, source, content, now(), id)
         .run();
     } else {
-      await env.DB_CONFIG.prepare(
+      await env.DB_MAIN.prepare(
         'INSERT INTO themes (id, name, source, content, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
         .bind(id, name, source, content, 0, now(), now())
@@ -2022,9 +2022,9 @@ async function updateAdminTheme(request, env, user) {
     if (!name) return jsonResponse(400, null, '主题名称不能为空');
     const content = JSON.stringify(body);
     const source = body.source || '';
-    const exists = await env.DB_CONFIG.prepare('SELECT id FROM themes WHERE id = ?').bind(id).first();
+    const exists = await env.DB_MAIN.prepare('SELECT id FROM themes WHERE id = ?').bind(id).first();
     if (!exists) return jsonResponse(404, null, '主题不存在', 404);
-    await env.DB_CONFIG.prepare(
+    await env.DB_MAIN.prepare(
       'UPDATE themes SET name = ?, source = ?, content = ?, updated_at = ? WHERE id = ?'
     )
       .bind(name, source, content, now(), id)
@@ -2049,7 +2049,7 @@ async function applyAdminTheme(request, env, user) {
   }
   if (!postCard) {
     try {
-      const row = await env.DB_CONFIG.prepare('SELECT content FROM themes WHERE id = ?').bind(id).first();
+      const row = await env.DB_MAIN.prepare('SELECT content FROM themes WHERE id = ?').bind(id).first();
       if (!row) return jsonResponse(404, null, '主题不存在', 404);
       const themeContent = JSON.parse(row.content || '{}');
       postCard = themeContent.components && themeContent.components.postCard ? themeContent.components.postCard : {};
@@ -2066,7 +2066,7 @@ async function applyAdminTheme(request, env, user) {
 async function deleteAdminTheme(request, env, user) {
   try {
     const id = new URL(request.url).pathname.split('/').filter(Boolean).pop();
-    await env.DB_CONFIG.prepare('DELETE FROM themes WHERE id = ?').bind(id).run();
+    await env.DB_MAIN.prepare('DELETE FROM themes WHERE id = ?').bind(id).run();
     const activeThemeId = (await getSetting(env, 'active_theme')) || '';
     if (activeThemeId === id) {
       await setSetting(env, 'active_theme', '');
@@ -2292,15 +2292,15 @@ async function deleteMedia(request, env, user) {
 async function getMediaBindings(env, key) {
   const pattern = mediaUrl(key);
   const bindings = [];
-  const posts = await env.DB_POSTS.prepare('SELECT id, title, slug, cover_base64, content FROM posts WHERE cover_base64 LIKE ? OR content LIKE ?')
+  const posts = await env.DB_MAIN.prepare('SELECT id, title, slug, cover_base64, content FROM posts WHERE cover_base64 LIKE ? OR content LIKE ?')
     .bind('%' + pattern + '%', '%' + pattern + '%').all();
   for (const p of posts.results || []) bindings.push({
     type: 'post', id: p.id, title: p.title, slug: p.slug,
     field: p.cover_base64 && p.cover_base64.includes(pattern) ? 'cover' : 'content',
   });
-  const users = await env.DB_USERS.prepare('SELECT id, username FROM users WHERE avatar_base64 LIKE ?').bind('%' + pattern + '%').all();
+  const users = await env.DB_MAIN.prepare('SELECT id, username FROM users WHERE avatar_base64 LIKE ?').bind('%' + pattern + '%').all();
   for (const u of users.results || []) bindings.push({ type: 'user', id: u.id, name: u.username });
-  const friends = await env.DB_CONFIG.prepare('SELECT id, name FROM friends WHERE avatar LIKE ?').bind('%' + pattern + '%').all();
+  const friends = await env.DB_MAIN.prepare('SELECT id, name FROM friends WHERE avatar LIKE ?').bind('%' + pattern + '%').all();
   for (const f of friends.results || []) bindings.push({ type: 'friend', id: f.id, name: f.name });
   try {
     const site = (await getSetting(env, 'site')) || {};
@@ -2369,35 +2369,25 @@ async function updateAdminMedia(request, env, user) {
 
 async function listDatabases(request, env, user) {
   const bindings = [];
-  if (env.DB_USERS) bindings.push({ binding: 'DB_USERS', name: 'myblog-users' });
-  if (env.DB_POSTS) bindings.push({ binding: 'DB_POSTS', name: 'myblog-posts' });
-  if (env.DB_CONFIG) bindings.push({ binding: 'DB_CONFIG', name: 'myblog-config' });
+  if (env.DB_MAIN) bindings.push({ binding: 'DB_MAIN', name: 'myblog-main' });
   if (env.MEDIA_BUCKET) bindings.push({ binding: 'MEDIA_BUCKET', name: 'xinblogmedia', type: 'R2' });
 
-  // 获取各库表行数作为容量参考
+  // 所有业务表现统一存放在 DB_MAIN；分别统计主要业务表，便于后台查看。
   const stats = {};
   try {
-    stats.users = (await env.DB_USERS.prepare('SELECT COUNT(*) as c FROM users').first()).c;
-    stats.refresh_tokens = (await env.DB_USERS.prepare('SELECT COUNT(*) as c FROM refresh_tokens').first()).c;
-  } catch {
-    stats.users = -1;
-  }
+    stats.users = (await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM users').first()).c;
+    stats.refresh_tokens = (await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM refresh_tokens').first()).c;
+  } catch { stats.users = -1; }
   try {
-    stats.posts = (await env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM posts').first()).c;
-    stats.tags = (await env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM tags').first()).c;
-  } catch {
-    stats.posts = -1;
-  }
+    stats.posts = (await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM posts').first()).c;
+    stats.tags = (await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM tags').first()).c;
+  } catch { stats.posts = -1; }
   try {
-    stats.settings = (await env.DB_CONFIG.prepare('SELECT COUNT(*) as c FROM settings').first()).c;
-  } catch {
-    stats.settings = -1;
-  }
+    stats.settings = (await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM settings').first()).c;
+  } catch { stats.settings = -1; }
   try {
     stats.media = (await listAllMedia(getMediaBucket(env))).length;
-  } catch {
-    stats.media = -1;
-  }
+  } catch { stats.media = -1; }
 
   return jsonResponse(0, { bindings, stats, version: VERSION });
 }
@@ -2739,7 +2729,7 @@ function applyEmailTemplate(template, variables) {
 async function getEmailTemplateSettings(request, env, user) {
   try {
     const db = getConfigDb(env);
-    const usedSession = env.DB_CONFIG && typeof env.DB_CONFIG.withSession === 'function';
+    const usedSession = env.DB_MAIN && typeof env.DB_MAIN.withSession === 'function';
     const isReset = new URL(request.url).searchParams.get('kind') === 'reset';
     const prefix = isReset ? 'email_reset' : 'email';
     const fallback = isReset ? defaultResetEmailTemplate : defaultEmailTemplate;
@@ -3347,7 +3337,7 @@ async function sendVerifyCode(request, env) {
     return jsonResponse(429, null, '该邮箱今日发送次数已达上限', 429);
   }
 
-  const existingUser = await env.DB_USERS.prepare(
+  const existingUser = await env.DB_MAIN.prepare(
     'SELECT id FROM users WHERE username = ? OR email = ?'
   )
     .bind(username, email)
@@ -3357,7 +3347,7 @@ async function sendVerifyCode(request, env) {
   const code = Math.random().toString(36).slice(2, 8).toUpperCase();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
-  await env.DB_USERS.prepare(
+  await env.DB_MAIN.prepare(
     'INSERT INTO verify_codes (email, code, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET code = excluded.code, expires_at = excluded.expires_at, created_at = excluded.created_at'
   )
     .bind(email, code, expiresAt, now())
@@ -3452,7 +3442,7 @@ async function sendForgotCode(request, env) {
   }
 
   // 校验用户名与邮箱匹配且已注册；不匹配时仍返回统一提示，防止账号枚举
-  const user = await env.DB_USERS.prepare(
+  const user = await env.DB_MAIN.prepare(
     'SELECT username, email FROM users WHERE username = ? OR email = ?'
   )
     .bind(username, fpEmail)
@@ -3467,7 +3457,7 @@ async function sendForgotCode(request, env) {
 
   const code = Math.random().toString(36).slice(2, 8).toUpperCase();
   const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-  await env.DB_USERS.prepare(
+  await env.DB_MAIN.prepare(
     'INSERT INTO verify_codes (email, code, expires_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET code = excluded.code, expires_at = excluded.expires_at, created_at = excluded.created_at'
   )
     .bind(fpEmail, code, expiresAt, now())
@@ -3552,7 +3542,7 @@ async function resetPassword(request, env) {
   if (password.length < 6) return jsonResponse(400, null, '密码至少 6 位');
   if (!code) return jsonResponse(400, null, '请输入邮箱验证码');
 
-  const record = await env.DB_USERS.prepare(
+  const record = await env.DB_MAIN.prepare(
     'SELECT code, expires_at FROM verify_codes WHERE email = ?'
   )
     .bind(email.toLowerCase())
@@ -3566,7 +3556,7 @@ async function resetPassword(request, env) {
   }
   if (record.expires_at < new Date().toISOString()) return jsonResponse(403, null, '验证码已过期');
 
-  const user = await env.DB_USERS.prepare(
+  const user = await env.DB_MAIN.prepare(
     'SELECT id FROM users WHERE username = ? AND email = ?'
   )
     .bind(username, email.toLowerCase())
@@ -3574,12 +3564,12 @@ async function resetPassword(request, env) {
   if (!user) return jsonResponse(403, null, '用户不存在');
 
   const { salt, hash } = await hashPassword(password);
-  await env.DB_USERS.prepare(
+  await env.DB_MAIN.prepare(
     'UPDATE users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?'
   )
     .bind(hash, salt, now(), user.id)
     .run();
-  await env.DB_USERS.prepare('DELETE FROM verify_codes WHERE email = ?').bind(email.toLowerCase()).run();
+  await env.DB_MAIN.prepare('DELETE FROM verify_codes WHERE email = ?').bind(email.toLowerCase()).run();
   return jsonResponse(0, null, '密码已重置，请使用新密码登录');
 }
 
@@ -3597,7 +3587,7 @@ async function changePassword(request, env, user) {
     return jsonResponse(429, null, '操作过于频繁，请稍后再试', 429);
   }
 
-  const row = await env.DB_USERS.prepare(
+  const row = await env.DB_MAIN.prepare(
     'SELECT id, password_hash, password_salt, status FROM users WHERE id = ?'
   )
     .bind(user.id)
@@ -3609,7 +3599,7 @@ async function changePassword(request, env, user) {
   if (!valid) return jsonResponse(403, null, '当前密码不正确');
 
   const { salt, hash } = await hashPassword(newPassword);
-  await env.DB_USERS.prepare(
+  await env.DB_MAIN.prepare(
     'UPDATE users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?'
   )
     .bind(hash, salt, now(), user.id)
@@ -3620,7 +3610,7 @@ async function changePassword(request, env, user) {
 // ---------- 互动/评论/点赞 ----------
 
 async function getPostIdBySlug(env, slug) {
-  const row = await env.DB_POSTS.prepare('SELECT id FROM posts WHERE slug = ? AND status = ?')
+  const row = await env.DB_MAIN.prepare('SELECT id FROM posts WHERE slug = ? AND status = ?')
     .bind(slug, 'published')
     .first();
   return row ? row.id : null;
@@ -3630,7 +3620,7 @@ async function getUserMap(env, userIds) {
   const map = {};
   if (!userIds.length) return map;
   const placeholders = userIds.map(() => '?').join(',');
-  const rows = await env.DB_USERS.prepare(
+  const rows = await env.DB_MAIN.prepare(
     `SELECT id, username, avatar_base64 FROM users WHERE id IN (${placeholders})`
   )
     .bind(...userIds)
@@ -3645,7 +3635,7 @@ async function getPostMap(env, postIds) {
   const map = {};
   if (!postIds.length) return map;
   const placeholders = postIds.map(() => '?').join(',');
-  const rows = await env.DB_POSTS.prepare(`SELECT id, title, slug FROM posts WHERE id IN (${placeholders})`)
+  const rows = await env.DB_MAIN.prepare(`SELECT id, title, slug FROM posts WHERE id IN (${placeholders})`)
     .bind(...postIds)
     .all();
   for (const row of rows.results || []) {
@@ -3693,7 +3683,7 @@ async function listComments(env, url, path) {
   const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get('limit') || '20', 10)));
   const offset = (page - 1) * limit;
 
-  const comments = await env.DB_POSTS.prepare(
+  const comments = await env.DB_MAIN.prepare(
     `SELECT id, post_id, user_id, content, parent_id, status, created_at, updated_at
      FROM comments
      WHERE post_id = ? AND status = 'approved'
@@ -3703,7 +3693,7 @@ async function listComments(env, url, path) {
     .bind(postId, limit, offset)
     .all();
 
-  const countRow = await env.DB_POSTS.prepare(
+  const countRow = await env.DB_MAIN.prepare(
     "SELECT COUNT(*) as c FROM comments WHERE post_id = ? AND status = 'approved'"
   )
     .bind(postId)
@@ -3715,7 +3705,7 @@ async function listComments(env, url, path) {
   // 获取父评论的用户 ID
   const parentCommentMap = {};
   if (parentUserIds.length > 0) {
-    const parentComments = await env.DB_POSTS.prepare(
+    const parentComments = await env.DB_MAIN.prepare(
       `SELECT id, user_id FROM comments WHERE id IN (${parentUserIds.join(',')})`
     ).all();
     (parentComments.results || []).forEach((pc) => {
@@ -3758,7 +3748,7 @@ async function createComment(request, env, user) {
 
   const parentId = parseInt(body.parentId, 10) || null;
   if (parentId) {
-    const parentExists = await env.DB_POSTS.prepare('SELECT id FROM comments WHERE id = ? AND post_id = ?')
+    const parentExists = await env.DB_MAIN.prepare('SELECT id FROM comments WHERE id = ? AND post_id = ?')
       .bind(parentId, postId)
       .first();
     if (!parentExists) return jsonResponse(400, null, '回复的评论不存在');
@@ -3767,7 +3757,7 @@ async function createComment(request, env, user) {
   const status = settings.commentAudit === false ? 'approved' : 'pending';
   const time = now();
 
-  const result = await env.DB_POSTS.prepare(
+  const result = await env.DB_MAIN.prepare(
     'INSERT INTO comments (post_id, user_id, content, parent_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )
     .bind(postId, user.id, content, parentId, status, time, time)
@@ -3831,7 +3821,7 @@ async function sendCommentNotifications(request, env, postId, slug, commenter, c
 
   const site = (await getSetting(env, 'site')) || {};
   const siteName = site.siteName || 'XinBlog';
-  const post = await env.DB_POSTS.prepare('SELECT title FROM posts WHERE id = ?').bind(postId).first();
+  const post = await env.DB_MAIN.prepare('SELECT title FROM posts WHERE id = ?').bind(postId).first();
   const postTitle = post ? post.title : '未知文章';
   let reqOrigin = '';
   try {
@@ -3847,10 +3837,10 @@ async function sendCommentNotifications(request, env, postId, slug, commenter, c
 
   if (parentId) {
     // 回复评论
-    const parentComment = await env.DB_POSTS.prepare('SELECT user_id FROM comments WHERE id = ?').bind(parentId).first();
+    const parentComment = await env.DB_MAIN.prepare('SELECT user_id FROM comments WHERE id = ?').bind(parentId).first();
     if (!parentComment) return;
 
-    const parentUser = await env.DB_USERS.prepare('SELECT id, username, email, role FROM users WHERE id = ?')
+    const parentUser = await env.DB_MAIN.prepare('SELECT id, username, email, role FROM users WHERE id = ?')
       .bind(parentComment.user_id)
       .first();
     if (!parentUser) return;
@@ -3936,7 +3926,7 @@ async function deleteComment(request, env, user) {
   const postId = await getPostIdBySlug(env, slug);
   if (!postId) return jsonResponse(404, null, '文章不存在', 404);
 
-  const comment = await env.DB_POSTS.prepare('SELECT id, user_id FROM comments WHERE id = ? AND post_id = ?')
+  const comment = await env.DB_MAIN.prepare('SELECT id, user_id FROM comments WHERE id = ? AND post_id = ?')
     .bind(commentId, postId)
     .first();
   if (!comment) return jsonResponse(404, null, '评论不存在', 404);
@@ -3958,13 +3948,13 @@ async function deleteCommentTree(env, rootId) {
   // ordered 为「最深层子 → ...」，最后补上根评论，保证根最后删，避免外键约束失败
   ordered.push(rootId);
   for (const id of ordered) {
-    await env.DB_POSTS.prepare('DELETE FROM comments WHERE id = ?').bind(id).run();
+    await env.DB_MAIN.prepare('DELETE FROM comments WHERE id = ?').bind(id).run();
   }
 }
 
 // 递归收集，把子评论先塞进数组（深度优先、子在前）
 async function collectCommentTree(env, parentId, ordered) {
-  const rows = await env.DB_POSTS.prepare('SELECT id FROM comments WHERE parent_id = ?')
+  const rows = await env.DB_MAIN.prepare('SELECT id FROM comments WHERE parent_id = ?')
     .bind(parentId)
     .all();
   for (const row of rows.results || []) {
@@ -3975,16 +3965,16 @@ async function collectCommentTree(env, parentId, ordered) {
 
 // 删除某文章下全部评论：先解除文章内评论的楼中楼外键引用，再整体删除
 async function deleteCommentsByPost(env, postId) {
-  await env.DB_POSTS.prepare('UPDATE comments SET parent_id = NULL WHERE post_id = ?').bind(postId).run();
-  await env.DB_POSTS.prepare('DELETE FROM comments WHERE post_id = ?').bind(postId).run();
+  await env.DB_MAIN.prepare('UPDATE comments SET parent_id = NULL WHERE post_id = ?').bind(postId).run();
+  await env.DB_MAIN.prepare('DELETE FROM comments WHERE post_id = ?').bind(postId).run();
 }
 
 // 删除某用户全部评论：先解除指向该用户评论的子评论引用，再删除
 async function deleteCommentsByUser(env, userId) {
-  await env.DB_POSTS.prepare(
+  await env.DB_MAIN.prepare(
     'UPDATE comments SET parent_id = NULL WHERE parent_id IN (SELECT id FROM comments WHERE user_id = ?)'
   ).bind(userId).run();
-  await env.DB_POSTS.prepare('DELETE FROM comments WHERE user_id = ?').bind(userId).run();
+  await env.DB_MAIN.prepare('DELETE FROM comments WHERE user_id = ?').bind(userId).run();
 }
 
 async function getLikes(request, env, user) {
@@ -3993,13 +3983,13 @@ async function getLikes(request, env, user) {
   const postId = await getPostIdBySlug(env, slug);
   if (!postId) return jsonResponse(404, null, '文章不存在', 404);
 
-  const countRow = await env.DB_POSTS.prepare('SELECT COUNT(*) as c FROM likes WHERE post_id = ?')
+  const countRow = await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM likes WHERE post_id = ?')
     .bind(postId)
     .first();
 
   let liked = false;
   if (user) {
-    const likeRow = await env.DB_POSTS.prepare('SELECT id FROM likes WHERE post_id = ? AND user_id = ?')
+    const likeRow = await env.DB_MAIN.prepare('SELECT id FROM likes WHERE post_id = ? AND user_id = ?')
       .bind(postId, user.id)
       .first();
     liked = !!likeRow;
@@ -4018,7 +4008,7 @@ async function createLike(request, env, user) {
   if (settings.likesEnabled === false) return jsonResponse(403, null, '点赞功能已关闭');
 
   try {
-    await env.DB_POSTS.prepare('INSERT INTO likes (post_id, user_id, created_at) VALUES (?, ?, ?)')
+    await env.DB_MAIN.prepare('INSERT INTO likes (post_id, user_id, created_at) VALUES (?, ?, ?)')
       .bind(postId, user.id, now())
       .run();
     return jsonResponse(0, null, '点赞成功');
@@ -4036,7 +4026,7 @@ async function deleteLike(request, env, user) {
   const postId = await getPostIdBySlug(env, slug);
   if (!postId) return jsonResponse(404, null, '文章不存在', 404);
 
-  await env.DB_POSTS.prepare('DELETE FROM likes WHERE post_id = ? AND user_id = ?')
+  await env.DB_MAIN.prepare('DELETE FROM likes WHERE post_id = ? AND user_id = ?')
     .bind(postId, user.id)
     .run();
   return jsonResponse(0, null, '取消点赞成功');
@@ -4068,14 +4058,14 @@ async function listAdminComments(request, env, user) {
   }
   const whereSql = where.length ? ' WHERE ' + where.join(' AND ') : '';
 
-  comments = await env.DB_POSTS.prepare(
+  comments = await env.DB_MAIN.prepare(
     `SELECT id, post_id, user_id, content, status, created_at, updated_at
      FROM comments${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`
   )
     .bind(...params, limit, offset)
     .all();
   total = (
-    await env.DB_POSTS.prepare(`SELECT COUNT(*) as c FROM comments${whereSql}`).bind(...params).first()
+    await env.DB_MAIN.prepare(`SELECT COUNT(*) as c FROM comments${whereSql}`).bind(...params).first()
   ).c;
 
   const list = comments.results || [];
@@ -4107,7 +4097,7 @@ async function updateAdminCommentsBatch(request, env, user) {
   const valid = ['pending', 'approved', 'rejected'];
   if (!valid.includes(body.status)) return jsonResponse(400, null, '状态无效');
   if (ids.length === 0) return jsonResponse(400, null, '未选择任何评论');
-  await env.DB_POSTS.prepare(
+  await env.DB_MAIN.prepare(
     `UPDATE comments SET status = ?, updated_at = ? WHERE id IN (${ids.map(() => '?').join(',')})`
   )
     .bind(body.status, now(), ...ids)
@@ -4117,7 +4107,7 @@ async function updateAdminCommentsBatch(request, env, user) {
 
 async function updateAdminComment(request, env, user) {
   const id = parseInt(request.url.split('/').pop(), 10);
-  const comment = await env.DB_POSTS.prepare('SELECT id FROM comments WHERE id = ?').bind(id).first();
+  const comment = await env.DB_MAIN.prepare('SELECT id FROM comments WHERE id = ?').bind(id).first();
   if (!comment) return jsonResponse(404, null, '评论不存在', 404);
 
   const body = await request.json();
@@ -4126,7 +4116,7 @@ async function updateAdminComment(request, env, user) {
   const valid = ['pending', 'approved', 'rejected'];
   if (!valid.includes(body.status)) return jsonResponse(400, null, '状态无效');
 
-  await env.DB_POSTS.prepare('UPDATE comments SET status = ?, updated_at = ? WHERE id = ?')
+  await env.DB_MAIN.prepare('UPDATE comments SET status = ?, updated_at = ? WHERE id = ?')
     .bind(body.status, now(), id)
     .run();
   return jsonResponse(0, null, '保存成功');
@@ -4421,21 +4411,21 @@ async function listAdminUsers(request, env, user) {
   let list, countRow;
   if (keyword) {
     const like = `%${keyword}%`;
-    list = await env.DB_USERS.prepare(
+    list = await env.DB_MAIN.prepare(
       'SELECT id, username, email, role, status, created_at, updated_at FROM users WHERE username LIKE ? OR email LIKE ? ORDER BY created_at DESC LIMIT ? OFFSET ?'
     )
       .bind(like, like, limit, offset)
       .all();
-    countRow = await env.DB_USERS.prepare('SELECT COUNT(*) as c FROM users WHERE username LIKE ? OR email LIKE ?')
+    countRow = await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM users WHERE username LIKE ? OR email LIKE ?')
       .bind(like, like)
       .first();
   } else {
-    list = await env.DB_USERS.prepare(
+    list = await env.DB_MAIN.prepare(
       'SELECT id, username, email, role, status, created_at, updated_at FROM users ORDER BY created_at DESC LIMIT ? OFFSET ?'
     )
       .bind(limit, offset)
       .all();
-    countRow = await env.DB_USERS.prepare('SELECT COUNT(*) as c FROM users').first();
+    countRow = await env.DB_MAIN.prepare('SELECT COUNT(*) as c FROM users').first();
   }
 
   return jsonResponse(0, { list: list.results || [], total: countRow.c, page, limit });
@@ -4445,7 +4435,7 @@ async function updateAdminUser(request, env, user) {
   const id = parseInt(request.url.split('/').pop(), 10);
   const body = await request.json();
 
-  const target = await env.DB_USERS.prepare('SELECT id FROM users WHERE id = ?').bind(id).first();
+  const target = await env.DB_MAIN.prepare('SELECT id FROM users WHERE id = ?').bind(id).first();
   if (!target) return jsonResponse(404, null, '用户不存在', 404);
 
   const updates = [];
@@ -4477,7 +4467,7 @@ async function updateAdminUser(request, env, user) {
   params.push(id);
 
   try {
-    await env.DB_USERS.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
+    await env.DB_MAIN.prepare(`UPDATE users SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
     return jsonResponse(0, null, '保存成功');
   } catch (e) {
     if (e.message && e.message.includes('UNIQUE')) {
@@ -4491,7 +4481,7 @@ async function deleteAdminUser(request, env, user) {
   const id = parseInt(request.url.split('/').pop(), 10);
   if (Number.isNaN(id)) return jsonResponse(400, null, '用户 ID 无效');
 
-  const target = await env.DB_USERS.prepare('SELECT id, role FROM users WHERE id = ?').bind(id).first();
+  const target = await env.DB_MAIN.prepare('SELECT id, role FROM users WHERE id = ?').bind(id).first();
   if (!target) return jsonResponse(404, null, '用户不存在', 404);
 
   // 禁止删除当前登录用户，避免把自己锁在外面
@@ -4501,7 +4491,7 @@ async function deleteAdminUser(request, env, user) {
 
   // 禁止删除最后一个 super_admin，避免系统失去管理入口
   if (target.role === 'super_admin') {
-    const admins = await env.DB_USERS.prepare(
+    const admins = await env.DB_MAIN.prepare(
       "SELECT COUNT(*) as c FROM users WHERE role = 'super_admin' AND status = 1"
     ).first();
     if (admins.c <= 1) {
@@ -4510,11 +4500,11 @@ async function deleteAdminUser(request, env, user) {
   }
 
   // 级联清理：登录令牌、验证码、点赞、评论
-  await env.DB_USERS.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').bind(id).run();
-  await env.DB_USERS.prepare('DELETE FROM verify_codes WHERE email IN (SELECT email FROM users WHERE id = ?)').bind(id).run();
-  await env.DB_POSTS.prepare('DELETE FROM likes WHERE user_id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM verify_codes WHERE email IN (SELECT email FROM users WHERE id = ?)').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM likes WHERE user_id = ?').bind(id).run();
   await deleteCommentsByUser(env, id);
-  await env.DB_USERS.prepare('DELETE FROM users WHERE id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM users WHERE id = ?').bind(id).run();
 
   return jsonResponse(0, null, '删除成功');
 }
@@ -4535,7 +4525,7 @@ function rowToFriend(row) {
 }
 
 async function listFriends(env) {
-  const friends = await env.DB_CONFIG.prepare(
+  const friends = await env.DB_MAIN.prepare(
     `SELECT id, name, url, description, avatar, sort_order, created_at, updated_at
      FROM friends ORDER BY sort_order DESC, created_at DESC`
   ).all();
@@ -4543,7 +4533,7 @@ async function listFriends(env) {
 }
 
 async function listAdminFriends(request, env, user) {
-  const friends = await env.DB_CONFIG.prepare(
+  const friends = await env.DB_MAIN.prepare(
     `SELECT id, name, url, description, avatar, sort_order, created_at, updated_at
      FROM friends ORDER BY sort_order DESC, created_at DESC`
   ).all();
@@ -4562,7 +4552,7 @@ async function createFriend(request, env, user) {
   if (!url) return jsonResponse(400, null, '友链链接必填');
 
   const time = now();
-  const result = await env.DB_CONFIG.prepare(
+  const result = await env.DB_MAIN.prepare(
     'INSERT INTO friends (name, url, description, avatar, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )
     .bind(name, url, description, avatar, sortOrder, time, time)
@@ -4575,7 +4565,7 @@ async function updateFriend(request, env, user) {
   const id = parseInt(request.url.split('/').pop(), 10);
   if (!id) return jsonResponse(400, null, '友链 ID 无效');
 
-  const friend = await env.DB_CONFIG.prepare('SELECT id FROM friends WHERE id = ?').bind(id).first();
+  const friend = await env.DB_MAIN.prepare('SELECT id FROM friends WHERE id = ?').bind(id).first();
   if (!friend) return jsonResponse(404, null, '友链不存在', 404);
 
   const body = await request.json();
@@ -4612,14 +4602,14 @@ async function updateFriend(request, env, user) {
   params.push(now());
   params.push(id);
 
-  await env.DB_CONFIG.prepare(`UPDATE friends SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
+  await env.DB_MAIN.prepare(`UPDATE friends SET ${updates.join(', ')} WHERE id = ?`).bind(...params).run();
   return jsonResponse(0, null, '更新成功');
 }
 
 async function deleteFriend(request, env, user) {
   const id = parseInt(request.url.split('/').pop(), 10);
   if (!id) return jsonResponse(400, null, '友链 ID 无效');
-  await env.DB_CONFIG.prepare('DELETE FROM friends WHERE id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM friends WHERE id = ?').bind(id).run();
   return jsonResponse(0, null, '删除成功');
 }
 
@@ -4661,7 +4651,7 @@ async function applyFriend(request, env, user) {
   }
   // 若未开启审核，则申请直接生效为正式友链
   if (friendsConfig.applyNeedsAudit !== true) {
-    await env.DB_CONFIG.prepare(
+    await env.DB_MAIN.prepare(
       'INSERT INTO friends (name, url, description, avatar, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     )
       .bind(name, url, description, avatar, 0, time, time)
@@ -4736,7 +4726,7 @@ async function auditFriendApplication(request, env, user) {
   if (status === 'approved') {
     // 通过：写入正式友链
     const time = now();
-    await env.DB_CONFIG.prepare(
+    await env.DB_MAIN.prepare(
       'INSERT INTO friends (name, url, description, avatar, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
     )
       .bind(app.name, app.url, app.description || '', app.avatar || '', 0, time, time)
@@ -4945,9 +4935,9 @@ function parseCustomModelId(modelAlias) {
 }
 
 async function listCustomModels(env, enabledOnly = false) {
-  let stmt = env.DB_CONFIG.prepare('SELECT id, name, model_id, base_url, api_key, enabled, created_at, updated_at FROM ai_custom_models');
+  let stmt = env.DB_MAIN.prepare('SELECT id, name, model_id, base_url, api_key, enabled, created_at, updated_at FROM ai_custom_models');
   if (enabledOnly) {
-    stmt = env.DB_CONFIG.prepare('SELECT id, name, model_id, base_url, api_key, enabled, created_at, updated_at FROM ai_custom_models WHERE enabled = 1');
+    stmt = env.DB_MAIN.prepare('SELECT id, name, model_id, base_url, api_key, enabled, created_at, updated_at FROM ai_custom_models WHERE enabled = 1');
   }
   const { results } = await stmt.all();
   const models = (results || []).map((row) => ({
@@ -4967,7 +4957,7 @@ async function listCustomModels(env, enabledOnly = false) {
 }
 
 async function getCustomModelById(env, id) {
-  const row = await env.DB_CONFIG.prepare('SELECT id, name, model_id, base_url, api_key, enabled, created_at, updated_at FROM ai_custom_models WHERE id = ?')
+  const row = await env.DB_MAIN.prepare('SELECT id, name, model_id, base_url, api_key, enabled, created_at, updated_at FROM ai_custom_models WHERE id = ?')
     .bind(id)
     .first();
   if (!row) return null;
@@ -4986,7 +4976,7 @@ async function getCustomModelById(env, id) {
 async function createCustomModel(env, data) {
   const now = new Date().toISOString();
   const encryptedKey = await encryptApiKey(env, data.apiKey);
-  const res = await env.DB_CONFIG.prepare(
+  const res = await env.DB_MAIN.prepare(
     'INSERT INTO ai_custom_models (name, model_id, base_url, api_key, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
   )
     .bind(data.name, data.modelId, data.baseUrl, encryptedKey, data.enabled ? 1 : 0, now, now)
@@ -4997,7 +4987,7 @@ async function createCustomModel(env, data) {
 async function updateCustomModel(env, id, data) {
   const now = new Date().toISOString();
   const encryptedKey = await encryptApiKey(env, data.apiKey);
-  await env.DB_CONFIG.prepare(
+  await env.DB_MAIN.prepare(
     'UPDATE ai_custom_models SET name = ?, model_id = ?, base_url = ?, api_key = ?, enabled = ?, updated_at = ? WHERE id = ?'
   )
     .bind(data.name, data.modelId, data.baseUrl, encryptedKey, data.enabled ? 1 : 0, now, id)
@@ -5006,7 +4996,7 @@ async function updateCustomModel(env, id, data) {
 }
 
 async function deleteCustomModel(env, id) {
-  await env.DB_CONFIG.prepare('DELETE FROM ai_custom_models WHERE id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM ai_custom_models WHERE id = ?').bind(id).run();
   return true;
 }
 
@@ -5256,7 +5246,7 @@ async function verifyAiApiKey(request, env) {
 
   // 用户添加的 API Key
   const hash = await sha256Hex(token);
-  const row = await env.DB_CONFIG.prepare(
+  const row = await env.DB_MAIN.prepare(
     'SELECT id FROM ai_api_keys WHERE key_hash = ? AND enabled = 1'
   )
     .bind(hash)
@@ -5265,7 +5255,7 @@ async function verifyAiApiKey(request, env) {
 }
 
 async function listAiApiKeys(request, env, user) {
-  const rows = await env.DB_CONFIG.prepare(
+  const rows = await env.DB_MAIN.prepare(
     'SELECT id, name, enabled, created_at, updated_at FROM ai_api_keys ORDER BY created_at DESC'
   ).all();
   return jsonResponse(0, { list: rows.results || [] });
@@ -5283,7 +5273,7 @@ async function createAiApiKey(request, env, user) {
   const time = now();
 
   try {
-    const result = await env.DB_CONFIG.prepare(
+    const result = await env.DB_MAIN.prepare(
       'INSERT INTO ai_api_keys (name, key_hash, enabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
     )
       .bind(name, keyHash, 1, time, time)
@@ -5300,7 +5290,7 @@ async function createAiApiKey(request, env, user) {
 async function deleteAiApiKey(request, env, user) {
   const id = parseInt(request.url.split('/').pop(), 10);
   if (!id) return jsonResponse(400, null, 'ID 无效');
-  await env.DB_CONFIG.prepare('DELETE FROM ai_api_keys WHERE id = ?').bind(id).run();
+  await env.DB_MAIN.prepare('DELETE FROM ai_api_keys WHERE id = ?').bind(id).run();
   return jsonResponse(0, null, '删除成功');
 }
 
@@ -5313,7 +5303,7 @@ async function listAdminAiModels(request, env, user) {
 }
 
 async function listAiCustomModels(request, env, user) {
-  const rows = await env.DB_CONFIG.prepare(
+  const rows = await env.DB_MAIN.prepare(
     'SELECT id, name, model_id, base_url, api_key, enabled, created_at, updated_at FROM ai_custom_models ORDER BY created_at DESC'
   ).all();
   return jsonResponse(0, { list: (rows.results || []).map((row) => ({
@@ -5362,7 +5352,7 @@ async function updateAiCustomModel(request, env, user) {
   if (validation.error) return jsonResponse(400, null, validation.error);
   let data = validation.data;
   if (!data.apiKey) {
-    const existing = await env.DB_CONFIG.prepare('SELECT api_key FROM ai_custom_models WHERE id = ?').bind(id).first();
+    const existing = await env.DB_MAIN.prepare('SELECT api_key FROM ai_custom_models WHERE id = ?').bind(id).first();
     if (!existing) return jsonResponse(404, null, '模型不存在');
     data = { ...data, apiKey: existing.api_key };
   }
@@ -5437,13 +5427,13 @@ async function findOrCreateTags(env, tagNames) {
   for (const name of tagNames) {
     const trimmed = String(name).trim();
     if (!trimmed) continue;
-    let tag = await env.DB_POSTS.prepare('SELECT id, name, slug, color FROM tags WHERE name = ?')
+    let tag = await env.DB_MAIN.prepare('SELECT id, name, slug, color FROM tags WHERE name = ?')
       .bind(trimmed)
       .first();
     if (!tag) {
       const slug = slugify(trimmed) || `tag-${Date.now()}`;
       try {
-        const insert = await env.DB_POSTS.prepare('INSERT INTO tags (name, slug, color) VALUES (?, ?, ?)')
+        const insert = await env.DB_MAIN.prepare('INSERT INTO tags (name, slug, color) VALUES (?, ?, ?)')
           .bind(trimmed, slug, null)
           .run();
         tag = {
@@ -5454,7 +5444,7 @@ async function findOrCreateTags(env, tagNames) {
         };
       } catch (e) {
         if (e.message && e.message.includes('UNIQUE')) {
-          tag = await env.DB_POSTS.prepare('SELECT id, name, slug, color FROM tags WHERE slug = ?')
+          tag = await env.DB_MAIN.prepare('SELECT id, name, slug, color FROM tags WHERE slug = ?')
             .bind(slug)
             .first();
         } else {
@@ -6081,19 +6071,19 @@ function safeParse(s) {
 
 // 收集某文章的评论完整行（按 id 升序，父在前，保证外键引用合法）
 async function collectCommentsByPost(env, postId) {
-  const rows = await env.DB_POSTS.prepare('SELECT * FROM comments WHERE post_id = ? ORDER BY id ASC').bind(postId).all();
+  const rows = await env.DB_MAIN.prepare('SELECT * FROM comments WHERE post_id = ? ORDER BY id ASC').bind(postId).all();
   return rows.results || [];
 }
 
 // 收集某用户的评论完整行（按 id 升序）
 async function collectCommentsByUser(env, userId) {
-  const rows = await env.DB_POSTS.prepare('SELECT * FROM comments WHERE user_id = ? ORDER BY id ASC').bind(userId).all();
+  const rows = await env.DB_MAIN.prepare('SELECT * FROM comments WHERE user_id = ? ORDER BY id ASC').bind(userId).all();
   return rows.results || [];
 }
 
 // 评论删除子树：deleteCommentTree 删的是根及其全部子孙。这里按 id 升序收集完整行
 async function collectCommentSubtreeRows(env, rootId) {
-  const all = await env.DB_POSTS.prepare('SELECT * FROM comments WHERE id = ? OR parent_id = ?').bind(rootId, rootId).all();
+  const all = await env.DB_MAIN.prepare('SELECT * FROM comments WHERE id = ? OR parent_id = ?').bind(rootId, rootId).all();
   return all.results || [];
 }
 
@@ -6107,19 +6097,19 @@ const UNDO_MAP = {
       const after = safeParse(log.after_data) || {};
       const id = Number(after.id);
       if (!id) return { ok: false, error: '缺少新文章 id' };
-      await env.DB_POSTS.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(id).run();
-      await env.DB_POSTS.prepare('DELETE FROM comments WHERE post_id = ?').bind(id).run();
-      await env.DB_POSTS.prepare('DELETE FROM likes WHERE post_id = ?').bind(id).run();
-      await env.DB_POSTS.prepare('DELETE FROM posts WHERE id = ?').bind(id).run();
+      await env.DB_MAIN.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(id).run();
+      await env.DB_MAIN.prepare('DELETE FROM comments WHERE post_id = ?').bind(id).run();
+      await env.DB_MAIN.prepare('DELETE FROM likes WHERE post_id = ?').bind(id).run();
+      await env.DB_MAIN.prepare('DELETE FROM posts WHERE id = ?').bind(id).run();
       return { ok: true, message: `已删除创建的文章 #${id}` };
     },
   },
   'article.update': {
     snapshot: async (env, args) => {
       const id = Number(args.id);
-      const post = await env.DB_POSTS.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
+      const post = await env.DB_MAIN.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
       if (!post) return null;
-      const tags = await env.DB_POSTS.prepare('SELECT tag_id FROM post_tags WHERE post_id = ?').bind(id).all();
+      const tags = await env.DB_MAIN.prepare('SELECT tag_id FROM post_tags WHERE post_id = ?').bind(id).all();
       return { post, tags: (tags.results || []).map((r) => r.tag_id) };
     },
     after: null,
@@ -6127,14 +6117,14 @@ const UNDO_MAP = {
       const before = safeParse(log.before_data);
       if (!before || !before.post) return { ok: false, error: '缺少文章快照' };
       const p = before.post;
-      await env.DB_POSTS.prepare(
+      await env.DB_MAIN.prepare(
         'UPDATE posts SET title = ?, slug = ?, excerpt = ?, content = ?, cover_base64 = ?, status = ?, views = ?, reading_time = ?, updated_at = ? WHERE id = ?'
       )
         .bind(p.title, p.slug, p.excerpt, p.content, p.cover_base64, p.status, p.views, p.reading_time, now(), p.id)
         .run();
-      await env.DB_POSTS.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(p.id).run();
+      await env.DB_MAIN.prepare('DELETE FROM post_tags WHERE post_id = ?').bind(p.id).run();
       for (const tagId of before.tags || []) {
-        await env.DB_POSTS.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(p.id, tagId).run();
+        await env.DB_MAIN.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(p.id, tagId).run();
       }
       return { ok: true, message: `已恢复文章《${p.title}》` };
     },
@@ -6142,11 +6132,11 @@ const UNDO_MAP = {
   'article.delete': {
     snapshot: async (env, args) => {
       const id = Number(args.id);
-      const post = await env.DB_POSTS.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
+      const post = await env.DB_MAIN.prepare('SELECT * FROM posts WHERE id = ?').bind(id).first();
       if (!post) return null;
-      const postTags = await env.DB_POSTS.prepare('SELECT tag_id FROM post_tags WHERE post_id = ?').bind(id).all();
+      const postTags = await env.DB_MAIN.prepare('SELECT tag_id FROM post_tags WHERE post_id = ?').bind(id).all();
       const comments = await collectCommentsByPost(env, id);
-      const likes = await env.DB_POSTS.prepare('SELECT * FROM likes WHERE post_id = ?').bind(id).all();
+      const likes = await env.DB_MAIN.prepare('SELECT * FROM likes WHERE post_id = ?').bind(id).all();
       return { post, postTags: (postTags.results || []).map((r) => r.tag_id), comments, likes: likes.results || [] };
     },
     after: null,
@@ -6154,23 +6144,23 @@ const UNDO_MAP = {
       const before = safeParse(log.before_data);
       if (!before || !before.post) return { ok: false, error: '缺少文章快照' };
       const p = before.post;
-      await env.DB_POSTS.prepare(
+      await env.DB_MAIN.prepare(
         'INSERT OR IGNORE INTO posts (id, title, slug, excerpt, content, cover_base64, author_id, status, views, reading_time, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
       )
         .bind(p.id, p.title, p.slug, p.excerpt, p.content, p.cover_base64, p.author_id, p.status, p.views, p.reading_time, p.created_at, now())
         .run();
       for (const tagId of before.postTags || []) {
-        await env.DB_POSTS.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(p.id, tagId).run();
+        await env.DB_MAIN.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(p.id, tagId).run();
       }
       for (const c of before.comments || []) {
-        await env.DB_POSTS.prepare(
+        await env.DB_MAIN.prepare(
           'INSERT OR IGNORE INTO comments (id, post_id, user_id, content, parent_id, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)'
         )
           .bind(c.id, c.post_id, c.user_id, c.content, c.parent_id, c.status, c.created_at, c.updated_at)
           .run();
       }
       for (const l of before.likes || []) {
-        await env.DB_POSTS.prepare('INSERT OR IGNORE INTO likes (id, post_id, user_id, created_at) VALUES (?,?,?,?)')
+        await env.DB_MAIN.prepare('INSERT OR IGNORE INTO likes (id, post_id, user_id, created_at) VALUES (?,?,?,?)')
           .bind(l.id, l.post_id, l.user_id, l.created_at)
           .run();
       }
@@ -6184,22 +6174,22 @@ const UNDO_MAP = {
     restore: async (env, log) => {
       const id = Number((safeParse(log.after_data) || {}).id);
       if (!id) return { ok: false, error: '缺少新标签 id' };
-      await env.DB_POSTS.prepare('DELETE FROM post_tags WHERE tag_id = ?').bind(id).run();
-      await env.DB_POSTS.prepare('DELETE FROM tags WHERE id = ?').bind(id).run();
+      await env.DB_MAIN.prepare('DELETE FROM post_tags WHERE tag_id = ?').bind(id).run();
+      await env.DB_MAIN.prepare('DELETE FROM tags WHERE id = ?').bind(id).run();
       return { ok: true, message: `已删除创建的标签 #${id}` };
     },
   },
   'tag.update': {
     snapshot: async (env, args) => {
       const id = Number(args.id);
-      const tag = await env.DB_POSTS.prepare('SELECT * FROM tags WHERE id = ?').bind(id).first();
+      const tag = await env.DB_MAIN.prepare('SELECT * FROM tags WHERE id = ?').bind(id).first();
       return tag || null;
     },
     after: null,
     restore: async (env, log) => {
       const t = safeParse(log.before_data);
       if (!t || !t.id) return { ok: false, error: '缺少标签快照' };
-      await env.DB_POSTS.prepare('UPDATE tags SET name = ?, slug = ?, color = ? WHERE id = ?')
+      await env.DB_MAIN.prepare('UPDATE tags SET name = ?, slug = ?, color = ? WHERE id = ?')
         .bind(t.name, t.slug, t.color, t.id)
         .run();
       return { ok: true, message: `已恢复标签「${t.name}」` };
@@ -6208,9 +6198,9 @@ const UNDO_MAP = {
   'tag.delete': {
     snapshot: async (env, args) => {
       const id = Number(args.id);
-      const tag = await env.DB_POSTS.prepare('SELECT * FROM tags WHERE id = ?').bind(id).first();
+      const tag = await env.DB_MAIN.prepare('SELECT * FROM tags WHERE id = ?').bind(id).first();
       if (!tag) return null;
-      const links = await env.DB_POSTS.prepare('SELECT post_id FROM post_tags WHERE tag_id = ?').bind(id).all();
+      const links = await env.DB_MAIN.prepare('SELECT post_id FROM post_tags WHERE tag_id = ?').bind(id).all();
       return { tag, links: (links.results || []).map((r) => r.post_id) };
     },
     after: null,
@@ -6218,11 +6208,11 @@ const UNDO_MAP = {
       const before = safeParse(log.before_data);
       if (!before || !before.tag) return { ok: false, error: '缺少标签快照' };
       const t = before.tag;
-      await env.DB_POSTS.prepare('INSERT OR IGNORE INTO tags (id, name, slug, color) VALUES (?,?,?,?)')
+      await env.DB_MAIN.prepare('INSERT OR IGNORE INTO tags (id, name, slug, color) VALUES (?,?,?,?)')
         .bind(t.id, t.name, t.slug, t.color)
         .run();
       for (const postId of before.links || []) {
-        await env.DB_POSTS.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(postId, t.id).run();
+        await env.DB_MAIN.prepare('INSERT OR IGNORE INTO post_tags (post_id, tag_id) VALUES (?, ?)').bind(postId, t.id).run();
       }
       return { ok: true, message: `已恢复标签「${t.name}」` };
     },
@@ -6232,7 +6222,7 @@ const UNDO_MAP = {
     snapshot: async (env, args) => {
       const ids = (args.ids || []).filter((i) => Number.isInteger(Number(i))).map(Number);
       if (!ids.length) return null;
-      const rows = await env.DB_POSTS.prepare(
+      const rows = await env.DB_MAIN.prepare(
         `SELECT id, status FROM comments WHERE id IN (${ids.map(() => '?').join(',')})`
       )
         .bind(...ids)
@@ -6244,7 +6234,7 @@ const UNDO_MAP = {
       const before = safeParse(log.before_data);
       if (!Array.isArray(before) || !before.length) return { ok: false, error: '缺少评论状态快照' };
       for (const row of before) {
-        await env.DB_POSTS.prepare('UPDATE comments SET status = ?, updated_at = ? WHERE id = ?')
+        await env.DB_MAIN.prepare('UPDATE comments SET status = ?, updated_at = ? WHERE id = ?')
           .bind(row.status, now(), row.id)
           .run();
       }
@@ -6254,7 +6244,7 @@ const UNDO_MAP = {
   'comment.delete': {
     snapshot: async (env, args) => {
       const id = Number(args.id);
-      const root = await env.DB_POSTS.prepare('SELECT * FROM comments WHERE id = ?').bind(id).first();
+      const root = await env.DB_MAIN.prepare('SELECT * FROM comments WHERE id = ?').bind(id).first();
       if (!root) return null;
       const rows = await collectCommentSubtreeRows(env, id);
       return { comments: rows.sort((a, b) => a.id - b.id) };
@@ -6265,7 +6255,7 @@ const UNDO_MAP = {
       const list = (before && before.comments) || [];
       if (!list.length) return { ok: false, error: '缺少评论快照' };
       for (const c of list) {
-        await env.DB_POSTS.prepare(
+        await env.DB_MAIN.prepare(
           'INSERT OR IGNORE INTO comments (id, post_id, user_id, content, parent_id, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)'
         )
           .bind(c.id, c.post_id, c.user_id, c.content, c.parent_id, c.status, c.created_at, c.updated_at)
@@ -6322,21 +6312,21 @@ const UNDO_MAP = {
     restore: async (env, log) => {
       const id = Number((safeParse(log.after_data) || {}).id);
       if (!id) return { ok: false, error: '缺少新友链 id' };
-      await env.DB_CONFIG.prepare('DELETE FROM friends WHERE id = ?').bind(id).run();
+      await env.DB_MAIN.prepare('DELETE FROM friends WHERE id = ?').bind(id).run();
       return { ok: true, message: `已删除创建的友链 #${id}` };
     },
   },
   'friend.update': {
     snapshot: async (env, args) => {
       const id = Number(args.id);
-      const row = await env.DB_CONFIG.prepare('SELECT * FROM friends WHERE id = ?').bind(id).first();
+      const row = await env.DB_MAIN.prepare('SELECT * FROM friends WHERE id = ?').bind(id).first();
       return row || null;
     },
     after: null,
     restore: async (env, log) => {
       const f = safeParse(log.before_data);
       if (!f || !f.id) return { ok: false, error: '缺少友链快照' };
-      await env.DB_CONFIG.prepare(
+      await env.DB_MAIN.prepare(
         'UPDATE friends SET name = ?, url = ?, description = ?, avatar = ?, sort_order = ?, updated_at = ? WHERE id = ?'
       )
         .bind(f.name, f.url, f.description, f.avatar, f.sort_order, now(), f.id)
@@ -6357,7 +6347,7 @@ const UNDO_MAP = {
       if (!before || !before.id) return { ok: false, error: '缺少申请快照' };
       // 原操作是「通过」（创建了正式友链）→ 删除对应友链
       if (after.status === 'approved') {
-        await env.DB_CONFIG.prepare('DELETE FROM friends WHERE name = ? AND url = ?').bind(before.name, before.url).run();
+        await env.DB_MAIN.prepare('DELETE FROM friends WHERE name = ? AND url = ?').bind(before.name, before.url).run();
       }
       const list = (await getSetting(env, 'friend_applications')) || [];
       const idx = list.findIndex((a) => Number(a.id) === Number(before.id));
@@ -6387,14 +6377,14 @@ const UNDO_MAP = {
   'user.update': {
     snapshot: async (env, args) => {
       const id = Number(args.id);
-      const row = await env.DB_USERS.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+      const row = await env.DB_MAIN.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
       return row || null;
     },
     after: null,
     restore: async (env, log) => {
       const u = safeParse(log.before_data);
       if (!u || !u.id) return { ok: false, error: '缺少用户快照' };
-      await env.DB_USERS.prepare(
+      await env.DB_MAIN.prepare(
         'UPDATE users SET username = ?, email = ?, email_verified = ?, role = ?, status = ?, updated_at = ? WHERE id = ?'
       )
         .bind(u.username, u.email, u.email_verified, u.role, u.status, now(), u.id)
@@ -6405,9 +6395,9 @@ const UNDO_MAP = {
   'user.delete': {
     snapshot: async (env, args) => {
       const id = Number(args.id);
-      const user = await env.DB_USERS.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+      const user = await env.DB_MAIN.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
       if (!user) return null;
-      const likes = await env.DB_POSTS.prepare('SELECT * FROM likes WHERE user_id = ?').bind(id).all();
+      const likes = await env.DB_MAIN.prepare('SELECT * FROM likes WHERE user_id = ?').bind(id).all();
       const comments = await collectCommentsByUser(env, id);
       return { user, likes: likes.results || [], comments };
     },
@@ -6417,7 +6407,7 @@ const UNDO_MAP = {
       if (!before || !before.user) return { ok: false, error: '缺少用户快照' };
       const u = before.user;
       try {
-        await env.DB_USERS.prepare(
+        await env.DB_MAIN.prepare(
           'INSERT OR IGNORE INTO users (id, username, email, email_verified, password_hash, password_salt, avatar_base64, theme, ui, role, status, verify_code, verify_code_expires_at, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
         )
           .bind(u.id, u.username, u.email, u.email_verified, u.password_hash, u.password_salt, u.avatar_base64, u.theme, u.ui, u.role, u.status, u.verify_code, u.verify_code_expires_at, u.created_at, u.updated_at)
@@ -6429,14 +6419,14 @@ const UNDO_MAP = {
         throw e;
       }
       for (const c of before.comments || []) {
-        await env.DB_POSTS.prepare(
+        await env.DB_MAIN.prepare(
           'INSERT OR IGNORE INTO comments (id, post_id, user_id, content, parent_id, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)'
         )
           .bind(c.id, c.post_id, c.user_id, c.content, c.parent_id, c.status, c.created_at, c.updated_at)
           .run();
       }
       for (const l of before.likes || []) {
-        await env.DB_POSTS.prepare('INSERT OR IGNORE INTO likes (id, post_id, user_id, created_at) VALUES (?,?,?,?)')
+        await env.DB_MAIN.prepare('INSERT OR IGNORE INTO likes (id, post_id, user_id, created_at) VALUES (?,?,?,?)')
           .bind(l.id, l.post_id, l.user_id, l.created_at)
           .run();
       }
@@ -6724,7 +6714,7 @@ async function listUndoLogs(request, env, user) {
   const opIds = [...new Set((rows.results || []).map((r) => r.operator).filter(Boolean))];
   const userMap = {};
   for (const id of opIds) {
-    const u = await env.DB_USERS.prepare('SELECT id, username FROM users WHERE id = ?').bind(id).first();
+    const u = await env.DB_MAIN.prepare('SELECT id, username FROM users WHERE id = ?').bind(id).first();
     if (u) userMap[id] = u.username;
   }
   const list = (rows.results || []).map((r) => {
@@ -7839,9 +7829,9 @@ async function openaiEmbeddings(request, env) {
 function checkEnv(env) {
   const missing = [];
   if (!env.JWT_SECRET) missing.push('JWT_SECRET');
-  if (!env.DB_USERS || typeof env.DB_USERS.prepare !== 'function') missing.push('DB_USERS binding');
-  if (!env.DB_POSTS || typeof env.DB_POSTS.prepare !== 'function') missing.push('DB_POSTS binding');
-  if (!env.DB_CONFIG || typeof env.DB_CONFIG.prepare !== 'function') missing.push('DB_CONFIG binding');
+  if (!env.DB_MAIN || typeof env.DB_MAIN.prepare !== 'function') missing.push('DB_USERS binding');
+  if (!env.DB_MAIN || typeof env.DB_MAIN.prepare !== 'function') missing.push('DB_POSTS binding');
+  if (!env.DB_MAIN || typeof env.DB_MAIN.prepare !== 'function') missing.push('DB_CONFIG binding');
   if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.put !== 'function') missing.push('MEDIA_BUCKET R2 binding');
   return missing;
 }
