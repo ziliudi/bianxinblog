@@ -385,7 +385,7 @@ async function agentSessionGetPart(env, id, partIndex) {
 async function agentSessionSave(env, id, title, messages) {
   // 保存前确保会话表/分片子表已建（幂等，不重复建表）：
   // 进程内 _agentSessionInitialized 标记 + system.agent_sessions_init 标记 + CREATE TABLE IF NOT EXISTS 三重保障。
-  // 防止 aiAgent 首次落库时子表尚未创建（旧库由 config.sql 初始化只有 messages 列、没有子表）而写入失败。
+  // 防止 aiAgent 首次落库时子表尚未创建（旧版数据库可能只有 messages 列、没有子表）而写入失败。
   await ensureAgentSessionTable(env);
   const db = getConfigDb(env);
   const slug = String(title || '新对话').slice(0, 60);
