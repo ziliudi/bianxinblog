@@ -14,7 +14,7 @@
 主要调整包括：
 
 - **沿用并调整博客基础架构**：保留 React、TypeScript、Vite 前端，以及 Cloudflare Pages 静态站点和 Pages Worker（`public/_worker.js`）提供后端 API 的整体方式。
-- **按本项目划分 D1 数据**：使用 `DB_CONFIG`、`DB_USERS`、`DB_POSTS` 三个 D1 绑定，分别承载站点配置、用户和文章相关数据。
+- **统一 D1 数据库**：使用一个 `DB_MAIN` 绑定，统一承载站点配置、用户、文章、评论和互动数据。
 - **媒体文件使用 R2**：媒体对象通过 `MEDIA_BUCKET` 绑定到 Cloudflare R2 存储，不将媒体文件存储职责改回 D1。
 - **移除聊天功能**：本项目不包含 XinBlog 原项目中的聊天室及相关聊天服务，不应将原项目的 CHAT/独立聊天服务配置套用到 Bianxinblog。
 - **部署配置以本仓库为准**：配套部署工具针对 Bianxinblog 的目录、SQL 初始化文件和 Cloudflare 资源绑定进行了适配。部署时请使用本项目提供的部署工具，不要直接照搬上游项目的资源绑定名称或聊天服务配置。
@@ -90,12 +90,12 @@ BianXinBlog 与 BianXinDeploy 是两个独立项目：
 1. 在 Cloudflare 创建 API Token，按部署工具页面列出的权限配置 Pages、D1、R2 等权限。
 2. 打开 [BianXinDeploy](https://bianxindeploy.pages.dev)，粘贴 Token 并选择 Cloudflare 账户。
 3. 输入新的 Pages 项目名称，或选择已有项目。
-4. 默认保留 `https://github.com/ziliudi/bianxinblog` 作为源码仓库；如需部署其他博客项目，可在部署工具的源码设置中填写对应公开 GitHub 仓库和分支。工具会复用或创建所需的 D1、R2 资源，配置博客运行时绑定，然后下载所选仓库的构建发布包。
+4. 默认保留 `https://github.com/ziliudi/bianxinblog` 作为源码仓库；如需部署其他博客项目，可在部署工具的源码设置中填写对应公开 GitHub 仓库和分支。工具会复用或创建 `DB_MAIN` D1 和 R2 资源，配置博客运行时绑定，然后下载所选仓库的构建发布包。
 5. 工具使用 Cloudflare Pages Direct Upload 上传静态文件和根目录 `_worker.js`。无需将 Cloudflare Pages 连接到 GitHub，也无需授权 Cloudflare GitHub App。
 
 首次部署会创建或复用以下资源：
 
-- D1：`DB_CONFIG`、`DB_USERS`、`DB_POSTS`
+- D1：`DB_MAIN`
 - R2：`MEDIA_BUCKET`
 - Workers AI：`AI`
 - 环境变量：`JWT_SECRET`
@@ -115,7 +115,7 @@ BianXinBlog 与 BianXinDeploy 是两个独立项目：
 3. 在 BianXinDeploy 中粘贴 Cloudflare API Token，并确认目标 Pages 项目。
 4. 管理员点击「确认更新博客」后，部署工具才会下载最新发布包并执行 Direct Upload。
 
-更新模式只替换博客程序文件和 Worker，不执行数据库初始化 SQL，不创建或删除 D1、R2，不修改现有资源绑定。文章、用户、站点配置和媒体文件会继续保留。
+更新模式会将旧版博客切换到 `DB_MAIN` 并执行幂等初始化 SQL；旧版 `DB_CONFIG`、`DB_USERS`、`DB_POSTS` 数据库不会自动删除。此版本不承诺迁移旧库数据，请在确认不需要旧数据后再升级。R2 媒体文件、Workers AI 和 `JWT_SECRET` 会保留。
 
 如果博客使用自定义域名，部署工具不会从域名猜测 Pages 项目名称；管理员在更新页面从现有 Pages 项目列表中选择正确项目即可。
 
@@ -131,7 +131,7 @@ BianXinBlog 与 BianXinDeploy 是两个独立项目：
 
 - **前端**：React 19、TypeScript、Vite，使用 Cloudflare Pages 静态托管。
 - **后端**：Cloudflare Pages Functions Worker（`public/_worker.js`）。
-- **数据库**：Cloudflare D1（SQLite），分别存储站点配置、用户数据和文章数据。
+- **数据库**：Cloudflare D1（SQLite），通过 `DB_MAIN` 统一存储站点配置、用户、文章和互动数据。
 - **对象存储**：Cloudflare R2，存放图片等媒体文件。
 
 ## 项目结构
