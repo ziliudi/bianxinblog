@@ -7829,9 +7829,7 @@ async function openaiEmbeddings(request, env) {
 function checkEnv(env) {
   const missing = [];
   if (!env.JWT_SECRET) missing.push('JWT_SECRET');
-  if (!env.DB_MAIN || typeof env.DB_MAIN.prepare !== 'function') missing.push('DB_USERS binding');
-  if (!env.DB_MAIN || typeof env.DB_MAIN.prepare !== 'function') missing.push('DB_POSTS binding');
-  if (!env.DB_MAIN || typeof env.DB_MAIN.prepare !== 'function') missing.push('DB_CONFIG binding');
+  if (!env.DB_MAIN || typeof env.DB_MAIN.prepare !== 'function') missing.push('DB_MAIN binding');
   if (!env.MEDIA_BUCKET || typeof env.MEDIA_BUCKET.put !== 'function') missing.push('MEDIA_BUCKET R2 binding');
   return missing;
 }
