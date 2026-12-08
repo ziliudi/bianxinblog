@@ -196,7 +196,7 @@ function ensureDbConfig(env) {
 }
 
 // ---------- Agent 持久会话（对标 dsh-edge SessionPersistence） ----------
-// 会话与消息保存在 DB_CONFIG（settings 库），跨刷新/换设备不丢、可重放、可续聊。
+// 会话与消息保存在 DB_MAIN（统一数据库），跨刷新/换设备不丢、可重放、可续聊。
 // 表 agent_sessions 存会话元数据；会话消息按 JSON 存 setting `_agent_session_msg:<id>`。
 
 let _agentSessionInitialized = false;
@@ -610,7 +610,7 @@ function isBindingError(err) {
     msg.includes('D1 数据库绑定') ||
     msg.includes("Cannot read properties of undefined (reading 'prepare')") ||
     msg.includes("Cannot read property 'prepare' of undefined") ||
-    msg.includes('DB_CONFIG.prepare is not a function')
+    msg.includes('DB_MAIN.prepare is not a function')
   );
 }
 
@@ -8063,7 +8063,7 @@ export default {
         }
       } catch (error) {
         console.error('更新缓存处理失败:', error);
-        return jsonResponse(503, null, '更新服务暂时不可用，请检查 Cloudflare 的 DB_CONFIG 绑定。', 503);
+        return jsonResponse(503, null, '更新服务暂时不可用，请检查 Cloudflare 的 DB_MAIN 绑定。', 503);
       }
     }
 
@@ -8329,12 +8329,12 @@ export default {
         msg.includes('D1 数据库绑定') ||
         msg.includes("Cannot read properties of undefined (reading 'prepare')") ||
         msg.includes("Cannot read property 'prepare' of undefined") ||
-        msg.includes('DB_CONFIG.prepare is not a function')
+        msg.includes('DB_MAIN.prepare is not a function')
       ) {
         return jsonResponse(
           500,
           { _debug: getBindingDebugInfo(env, err) },
-          'D1 数据库绑定异常，请检查 DB_CONFIG/DB_USERS/DB_POSTS 是否已正确绑定，并确认 MEDIA_BUCKET R2 储存桶绑定已配置。',
+          'D1 数据库绑定异常，请检查 DB_MAIN 是否已正确绑定，并确认 MEDIA_BUCKET R2 储存桶绑定已配置。',
           500
         );
       }
