@@ -179,8 +179,8 @@ export function Home() {
           <Box
             sx={{
               background: config.hero?.backgroundColor || ((theme) => theme.palette.gradient.hero),
-              py: { xs: `${spacing.heroPaddingY.mobile}px`, md: `${spacing.heroPaddingY.desktop}px` },
-              mb: { xs: `${spacing.heroBottomGap.mobile}px`, md: `${spacing.heroBottomGap.desktop}px` },
+              py: { xs: `${spacing.heroPaddingY.mobile}px`, md: `${Math.min(spacing.heroPaddingY.desktop, 27)}px` },
+              mb: { xs: `${spacing.heroBottomGap.mobile}px`, md: `${Math.min(spacing.heroBottomGap.desktop, 16)}px` },
               borderRadius: (theme) => `0 0 ${theme.shape.borderRadius}px ${theme.shape.borderRadius}px`,
               position: 'relative',
               overflow: 'hidden',
@@ -415,7 +415,7 @@ export function Home() {
                           {loadingMore ? '加载中...' : hasMore ? '加载更多' : '没有更多了'}
                         </Button>
                       ) : (
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', gap: { xs: 0.75, sm: 1.5 }, width: '100%', maxWidth: 520, mx: 'auto' }}>
                           <Button
                             variant="outlined"
                             onClick={handleFirstPage}
@@ -424,6 +424,11 @@ export function Home() {
                             sx={{
                               borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
                               fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                              minWidth: { xs: 0, sm: 64 },
+                              px: { xs: 1, sm: 2 },
+                              fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                              '& .MuiButton-startIcon, & .MuiButton-endIcon': { mx: { xs: 0.25, sm: -0.5 } },
                             }}
                           >
                             首页
