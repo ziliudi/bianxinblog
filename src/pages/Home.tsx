@@ -441,6 +441,11 @@ export function Home() {
                             sx={{
                               borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
                               fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                              minWidth: { xs: 0, sm: 64 },
+                              px: { xs: 1, sm: 2 },
+                              fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                              '& .MuiButton-startIcon, & .MuiButton-endIcon': { mx: { xs: 0.25, sm: -0.5 } },
                             }}
                           >
                             上一页
@@ -467,6 +472,11 @@ export function Home() {
                             sx={{
                               borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
                               fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                              minWidth: { xs: 0, sm: 64 },
+                              px: { xs: 1, sm: 2 },
+                              fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                              '& .MuiButton-startIcon, & .MuiButton-endIcon': { mx: { xs: 0.25, sm: -0.5 } },
                             }}
                           >
                             下一页
@@ -479,6 +489,11 @@ export function Home() {
                             sx={{
                               borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
                               fontWeight: 700,
+                              whiteSpace: 'nowrap',
+                              minWidth: { xs: 0, sm: 64 },
+                              px: { xs: 1, sm: 2 },
+                              fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                              '& .MuiButton-startIcon, & .MuiButton-endIcon': { mx: { xs: 0.25, sm: -0.5 } },
                             }}
                           >
                             尾页
