@@ -44,15 +44,15 @@ export const themePresets: ThemePreset[] = [
   },
   {
     id: 'ocean',
-    name: '海洋',
-    nameEn: 'Ocean',
+    name: '松烟朱砂',
+    nameEn: 'Pine Ink & Cinnabar',
     colors: {
-      primary: '#06b6d4',
-      primaryLight: '#22d3ee',
-      primaryDark: '#0891b2',
-      secondary: '#3b82f6',
-      secondaryLight: '#60a5fa',
-      secondaryDark: '#2563eb',
+      primary: '#536b57',
+      primaryLight: '#718a74',
+      primaryDark: '#3d5141',
+      secondary: '#b65a46',
+      secondaryLight: '#d17b65',
+      secondaryDark: '#914331',
     },
   },
   {
