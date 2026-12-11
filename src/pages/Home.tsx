@@ -139,8 +139,8 @@ export function Home() {
   };
 
   const handleFirstPage = () => {
-    if (hasPrev) {
-      loadPosts(1, false);
+    if (!isSearch) {
+      if (page !== 1) loadPosts(1, false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -419,37 +419,45 @@ export function Home() {
                           <Button
                             variant="outlined"
                             onClick={handleFirstPage}
-                            disabled={!hasPrev}
                             startIcon={<FirstPage />}
                             sx={{
                               borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
                               fontWeight: 700,
                               whiteSpace: 'nowrap',
-                              minWidth: { xs: 0, sm: 64 },
-                              px: { xs: 1, sm: 2 },
-                              fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                              flexShrink: 0,
+                              minWidth: { xs: 'max-content', sm: 76 },
+                              px: { xs: 1.25, sm: 2 },
+                              fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                              color: 'text.primary',
+                              borderColor: 'text.secondary',
+                              '&:hover': { borderColor: 'text.primary', bgcolor: 'action.hover' },
                               '& .MuiButton-startIcon, & .MuiButton-endIcon': { mx: { xs: 0.25, sm: -0.5 } },
                             }}
                           >
                             首页
                           </Button>
+                          {hasPrev && (
                           <Button
                             variant="outlined"
                             onClick={handlePrevPage}
-                            disabled={!hasPrev}
                             startIcon={<ChevronLeft />}
                             sx={{
                               borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
                               fontWeight: 700,
                               whiteSpace: 'nowrap',
-                              minWidth: { xs: 0, sm: 64 },
-                              px: { xs: 1, sm: 2 },
-                              fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                              flexShrink: 0,
+                              minWidth: { xs: 'max-content', sm: 76 },
+                              px: { xs: 1.25, sm: 2 },
+                              fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                              color: 'text.primary',
+                              borderColor: 'text.secondary',
+                              '&:hover': { borderColor: 'text.primary', bgcolor: 'action.hover' },
                               '& .MuiButton-startIcon, & .MuiButton-endIcon': { mx: { xs: 0.25, sm: -0.5 } },
                             }}
                           >
                             上一页
                           </Button>
+                          )}
                           <Box
                             sx={{
                               px: 2,
@@ -473,9 +481,13 @@ export function Home() {
                               borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
                               fontWeight: 700,
                               whiteSpace: 'nowrap',
-                              minWidth: { xs: 0, sm: 64 },
-                              px: { xs: 1, sm: 2 },
-                              fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                              flexShrink: 0,
+                              minWidth: { xs: 'max-content', sm: 76 },
+                              px: { xs: 1.25, sm: 2 },
+                              fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                              color: 'text.primary',
+                              borderColor: 'text.secondary',
+                              '&:hover': { borderColor: 'text.primary', bgcolor: 'action.hover' },
                               '& .MuiButton-startIcon, & .MuiButton-endIcon': { mx: { xs: 0.25, sm: -0.5 } },
                             }}
                           >
@@ -490,9 +502,13 @@ export function Home() {
                               borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
                               fontWeight: 700,
                               whiteSpace: 'nowrap',
-                              minWidth: { xs: 0, sm: 64 },
-                              px: { xs: 1, sm: 2 },
-                              fontSize: { xs: '0.75rem', sm: '0.875rem' },
+                              flexShrink: 0,
+                              minWidth: { xs: 'max-content', sm: 76 },
+                              px: { xs: 1.25, sm: 2 },
+                              fontSize: { xs: '0.8rem', sm: '0.875rem' },
+                              color: 'text.primary',
+                              borderColor: 'text.secondary',
+                              '&:hover': { borderColor: 'text.primary', bgcolor: 'action.hover' },
                               '& .MuiButton-startIcon, & .MuiButton-endIcon': { mx: { xs: 0.25, sm: -0.5 } },
                             }}
                           >
