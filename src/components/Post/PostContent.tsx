@@ -410,8 +410,8 @@ export function PostContent({ content, onHeadingsExtracted }: PostContentProps) 
         lineHeight: { xs: 1.9, md: 2.0 },
         fontSize: { xs: '1.02rem', md: '1.1rem' },
         letterSpacing: '0.015em',
-        '& h1, & h2, & h3, & h4, & h5, & h6': { fontFamily: '"Noto Serif SC", "Songti SC", "STSong", serif' },
         '& h1, & h2, & h3, & h4, & h5, & h6': {
+          fontFamily: '"Noto Serif SC", "Songti SC", "STSong", serif',
           mt: { xs: `${spacing.articleHeadingGap.mobile}px`, md: `${spacing.articleHeadingGap.desktop}px` },
           mb: 2,
           fontWeight: 700,
