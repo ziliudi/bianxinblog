@@ -2072,6 +2072,29 @@ export function AdminPosts() {
             </Grid>
           )}
         </Grid>
+        {!loading && total > 0 && (
+          <TablePagination
+            component="div"
+            count={total}
+            page={page}
+            onPageChange={handleChangePage}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={handleChangeRowsPerPage}
+            rowsPerPageOptions={[5, 10, 20, 50]}
+            labelRowsPerPage="每页"
+            labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count}`}
+            showFirstButton
+            showLastButton
+            getItemAriaLabel={(type) => ({ first: '首页', previous: '上一页', next: '下一页', last: '尾页' }[type])}
+            sx={{
+              '& .MuiTablePagination-toolbar': {
+                flexWrap: 'wrap',
+                gap: 1,
+                py: 1,
+              },
+            }}
+          />
+        )}
       ) : (
       <Paper
         elevation={0}
@@ -2188,6 +2211,9 @@ export function AdminPosts() {
             rowsPerPageOptions={[5, 10, 20, 50]}
             labelRowsPerPage="每页"
             labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count}`}
+            showFirstButton
+            showLastButton
+            getItemAriaLabel={(type) => ({ first: '首页', previous: '上一页', next: '下一页', last: '尾页' }[type])}
             sx={{
               '& .MuiTablePagination-toolbar': {
                 flexWrap: 'wrap',
