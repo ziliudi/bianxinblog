@@ -170,7 +170,11 @@ export function Home() {
     <Fade in timeout={400}>
       <Box>
         {config.hero?.mode === 'fullscreen' ? (
-          <HeroFullscreen hero={config.hero} />
+          <HeroFullscreen
+            hero={config.hero}
+            verticalPadding={spacing.heroPaddingY}
+            bottomGap={spacing.heroBottomGap}
+          />
         ) : (
           <Box
             sx={{
@@ -343,7 +347,7 @@ export function Home() {
           </Box>
         )}
 
-        <Container maxWidth="lg" sx={{ pt: config.hero?.mode === 'fullscreen' ? { xs: 4, md: 6 } : 0, pb: 8 }}>
+        <Container maxWidth="lg" sx={{ pt: 0, pb: 8 }}>
           <Box sx={{ mb: 4 }}>
             <Box sx={{ display: 'flex', alignItems: 'baseline', justifyContent: { xs: 'flex-start', sm: 'space-between' }, mb: 3, flexWrap: 'wrap', gap: 1 }}>
               <Typography variant="h4" component="h2" sx={{ fontWeight: 700, fontSize: { xs: '1.5rem', sm: '2rem', md: '2.125rem' } }}>
