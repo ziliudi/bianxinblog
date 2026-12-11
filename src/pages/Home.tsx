@@ -17,6 +17,8 @@ import {
   ExpandMore,
   ChevronLeft,
   ChevronRight,
+  FirstPage,
+  LastPage,
   Add as AddIcon,
   Comment as CommentIcon,
   PermMedia as PermMediaIcon,
@@ -104,9 +106,11 @@ export function Home() {
   }, [queryFromUrl, posts]);
 
   const isSearch = Boolean(queryFromUrl.trim());
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const hasMore = !isSearch && posts.length < total;
   const hasPrev = !isSearch && page > 1;
-  const hasNext = !isSearch && posts.length < total;
+  const hasNext = !isSearch && page < totalPages;
+  const hasLast = !isSearch && page < totalPages;
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,6 +138,13 @@ export function Home() {
     }
   };
 
+  const handleFirstPage = () => {
+    if (hasPrev) {
+      loadPosts(1, false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const handlePrevPage = () => {
     if (hasPrev) {
       loadPosts(page - 1, false);
@@ -144,6 +155,13 @@ export function Home() {
   const handleNextPage = () => {
     if (hasNext) {
       loadPosts(page + 1, false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleLastPage = () => {
+    if (hasLast) {
+      loadPosts(totalPages, false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
@@ -396,6 +414,18 @@ export function Home() {
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
                           <Button
                             variant="outlined"
+                            onClick={handleFirstPage}
+                            disabled={!hasPrev}
+                            startIcon={<FirstPage />}
+                            sx={{
+                              borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
+                              fontWeight: 700,
+                            }}
+                          >
+                            首页
+                          </Button>
+                          <Button
+                            variant="outlined"
                             onClick={handlePrevPage}
                             disabled={!hasPrev}
                             startIcon={<ChevronLeft />}
@@ -431,6 +461,18 @@ export function Home() {
                             }}
                           >
                             下一页
+                          </Button>
+                          <Button
+                            variant="outlined"
+                            onClick={handleLastPage}
+                            disabled={!hasLast}
+                            endIcon={<LastPage />}
+                            sx={{
+                              borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
+                              fontWeight: 700,
+                            }}
+                          >
+                            尾页
                           </Button>
                         </Box>
                       )}
