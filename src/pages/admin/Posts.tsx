@@ -1987,6 +1987,7 @@ export function AdminPosts() {
       ) : (
         <Fade in timeout={400}>
           {isMobileAdmin ? (
+        <>
         <Grid container spacing={2}>
           {posts.map((post) => (
             <Grid item xs={12} sm={6} key={post.id}>
@@ -2095,6 +2096,7 @@ export function AdminPosts() {
             }}
           />
         )}
+        </>
       ) : (
       <Paper
         elevation={0}
