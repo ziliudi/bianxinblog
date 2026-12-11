@@ -23,8 +23,12 @@ export function useScrollDirection(threshold = 64, targetRef?: RefObject<HTMLEle
     let pendingScrollY = 0;
     const target = targetRef?.current ?? window;
 
-    const getScrollY = () =>
-      target instanceof Window ? target.scrollY : target.scrollTop;
+    // 滚动容器可能在路由切换/组件卸载时失效；读取前始终做空值保护。
+    const getScrollY = () => {
+      if (typeof window === 'undefined') return 0;
+      if (target instanceof Window) return target.scrollY || 0;
+      return target?.scrollTop ?? 0;
+    };
 
     const handleScroll = () => {
       pendingScrollY = getScrollY();
