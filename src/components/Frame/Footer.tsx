@@ -81,9 +81,10 @@ export function Footer() {
               component="a"
               href={blogUrl}
               sx={{
-                color: (theme) => alpha(theme.palette.primary.main, 0.8),
+                color: 'text.primary',
+                fontWeight: 600,
                 textDecoration: 'none',
-                '&:hover': { color: (theme) => theme.palette.primary.main },
+                '&:hover': { color: 'primary.main' },
               }}
             >
               {blogName}
