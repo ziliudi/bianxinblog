@@ -1389,7 +1389,7 @@ export function AdminPosts() {
           />
           <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', minWidth: 0 }}>
             <TextField
-              label="Slug"
+              label="博文末尾链接"
               value={form.slug}
               onChange={(e) => setForm((prev) => ({ ...prev, slug: e.target.value }))}
               sx={{ flex: 1, minWidth: { xs: '100%', sm: 240 } }}
@@ -2127,7 +2127,7 @@ export function AdminPosts() {
                   </TableCell>
                 )}
                 <TableCell>标题</TableCell>
-                <TableCell>Slug</TableCell>
+                <TableCell>博文末尾链接</TableCell>
                 <TableCell>状态</TableCell>
                 <TableCell>标签</TableCell>
                 <TableCell>阅读</TableCell>
