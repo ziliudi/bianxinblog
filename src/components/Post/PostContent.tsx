@@ -406,9 +406,12 @@ export function PostContent({ content, onHeadingsExtracted }: PostContentProps) 
         className="markdown-body"
         sx={{
           color: 'text.primary',
-        lineHeight: 1.8,
-        fontSize: { xs: '1rem', md: '1.05rem' },
+        fontFamily: '"Noto Serif SC", "Songti SC", "STSong", "SimSun", serif',
+        lineHeight: { xs: 1.9, md: 2.0 },
+        fontSize: { xs: '1.02rem', md: '1.1rem' },
+        letterSpacing: '0.015em',
         '& h1, & h2, & h3, & h4, & h5, & h6': {
+          fontFamily: '"Noto Serif SC", "Songti SC", "STSong", serif',
           mt: { xs: `${spacing.articleHeadingGap.mobile}px`, md: `${spacing.articleHeadingGap.desktop}px` },
           mb: 2,
           fontWeight: 700,
@@ -416,10 +419,15 @@ export function PostContent({ content, onHeadingsExtracted }: PostContentProps) 
           overflowWrap: 'break-word',
         },
         '& h1': { fontSize: { xs: '1.5rem', md: '2rem' } },
-        '& h2': { fontSize: { xs: '1.25rem', md: '1.6rem' } },
+        '& h2': {
+          fontSize: { xs: '1.3rem', md: '1.65rem' },
+          pl: 1.5,
+          borderLeft: '3px solid',
+          borderColor: 'primary.main',
+        },
         '& h3': { fontSize: { xs: '1.125rem', md: '1.3rem' } },
         '& p': {
-          mb: { xs: `${spacing.articleParagraphGap.mobile}px`, md: `${spacing.articleParagraphGap.desktop}px` },
+          mb: { xs: `${Math.max(spacing.articleParagraphGap.mobile, 16)}px`, md: `${Math.max(spacing.articleParagraphGap.desktop, 20)}px` },
           overflowWrap: 'break-word',
           whiteSpace: 'pre-wrap',
         },

@@ -1279,7 +1279,7 @@ export function AdminPosts() {
 
   const editorPanel = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0, minWidth: 0, gap: 2, position: 'relative', overflow: 'hidden' }}>
-      <Box ref={editorScrollBoxRef} sx={{ flex: '1 1 0%', minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', pb: { xs: 10, sm: 0 } }}>
+      <Box ref={editorScrollBoxRef} sx={{ flex: '1 1 0%', minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2, overflowY: 'auto', overflowX: 'hidden', overscrollBehavior: 'contain', WebkitOverflowScrolling: 'touch', touchAction: 'pan-y', pb: { xs: 12, sm: 12 }, '& > *': { flexShrink: 0 } }}>
       {editorLoading && (
         <Box
           sx={{
@@ -1564,8 +1564,8 @@ export function AdminPosts() {
       <Paper
         elevation={0}
         sx={{
-          flex: '1 1 auto',
-          minHeight: { xs: 320, md: 480 },
+          flex: '0 0 auto',
+          minHeight: { xs: 420, md: 560 },
           minWidth: 0,
           display: 'flex',
           flexDirection: 'column',
@@ -1871,19 +1871,19 @@ export function AdminPosts() {
       )}
     </Box>
 
-    {/* 移动端固定保存栏：不随长文编辑区滚动，随时可以保存 */}
+    {/* 固定保存栏：与正文滚动区分离，长文编辑时桌面端和移动端均可随时保存 */}
     {createPortal(
       <Paper
         elevation={8}
         sx={{
-          display: { xs: 'block', sm: 'none' },
+          display: 'block',
           position: 'fixed',
           left: 0,
           right: 0,
           bottom: 0,
           zIndex: 1150,
-          px: 2,
-          pt: 1.25,
+          px: { xs: 2, sm: 3 },
+          py: 1.25,
           pb: 'calc(12px + env(safe-area-inset-bottom))',
           borderRadius: 0,
           borderTop: '1px solid',
@@ -1893,12 +1893,12 @@ export function AdminPosts() {
       >
         <Button
           variant="contained"
-          fullWidth
+          fullWidth={isMobileAdmin}
           size="large"
           startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <Save />}
           onClick={handleSave}
           disabled={saving}
-          sx={{ minHeight: 48, borderRadius: 2 }}
+          sx={{ minHeight: 48, minWidth: { sm: 180 }, borderRadius: 2, display: 'flex', ml: { sm: 'auto' } }}
         >
           {saving ? '保存中...' : '保存文章'}
         </Button>
@@ -2072,6 +2072,29 @@ export function AdminPosts() {
             </Grid>
           )}
         </Grid>
+        {!loading && total > 0 && (
+          <TablePagination
+            component="div"
+            count={total}
+            page={page}
+            onPageChange={handleChangePage}
+            rowsPerPage={rowsPerPage}
+            onRowsPerPageChange={handleChangeRowsPerPage}
+            rowsPerPageOptions={[5, 10, 20, 50]}
+            labelRowsPerPage="每页"
+            labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count}`}
+            showFirstButton
+            showLastButton
+            getItemAriaLabel={(type) => ({ first: '首页', previous: '上一页', next: '下一页', last: '尾页' }[type])}
+            sx={{
+              '& .MuiTablePagination-toolbar': {
+                flexWrap: 'wrap',
+                gap: 1,
+                py: 1,
+              },
+            }}
+          />
+        )}
       ) : (
       <Paper
         elevation={0}
@@ -2188,6 +2211,9 @@ export function AdminPosts() {
             rowsPerPageOptions={[5, 10, 20, 50]}
             labelRowsPerPage="每页"
             labelDisplayedRows={({ from, to, count }) => `${from}-${to} / ${count}`}
+            showFirstButton
+            showLastButton
+            getItemAriaLabel={(type) => ({ first: '首页', previous: '上一页', next: '下一页', last: '尾页' }[type])}
             sx={{
               '& .MuiTablePagination-toolbar': {
                 flexWrap: 'wrap',
