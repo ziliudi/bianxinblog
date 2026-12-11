@@ -14,7 +14,8 @@ export const useThemeStore = create<ThemeState>()(
         if (typeof window !== 'undefined') {
           const stored = localStorage.getItem('theme-mode');
           if (stored === 'light' || stored === 'dark') return stored;
-          return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          // 未手动选择主题时统一使用浅色，避免 Edge 等浏览器因系统深色模式显示深绿背景。
+          return 'light';
         }
         return 'light';
       })(),
