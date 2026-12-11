@@ -23,7 +23,7 @@ export const HeroFullscreen = forwardRef<HTMLDivElement, {
         sx={{
           position: 'relative',
           // 将原本占满整屏的英雄区缩至约三分之一屏，避免首屏出现大块无效留白。
-          minHeight: '33.333dvh',
+          minHeight: 'min(33.333dvh, 300px)',
           py: { xs: `${verticalPadding.mobile}px`, md: `${verticalPadding.desktop}px` },
           mb: { xs: `${bottomGap.mobile}px`, md: `${bottomGap.desktop}px` },
           display: 'flex',
