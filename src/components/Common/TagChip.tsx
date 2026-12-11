@@ -33,7 +33,8 @@ export function TagChip({ tag, size = 'small', onClick }: TagChipProps) {
           tag.color
             ? alpha(tag.color, theme.palette.mode === 'light' ? 0.12 : 0.2)
             : alpha(theme.palette.primary.main, theme.palette.mode === 'light' ? 0.1 : 0.2),
-        color: tag.color || 'primary.main',
+        // 标签颜色用于背景区分；文字统一使用主题正文色，避免浅色标签色导致文字融入背景。
+        color: 'text.primary',
         fontWeight: 500,
         textDecoration: 'none',
         cursor: 'pointer',
