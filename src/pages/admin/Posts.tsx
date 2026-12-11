@@ -207,6 +207,8 @@ export function AdminPosts() {
     const box = aiPanelScrollRef.current;
     if (!panel || !box) return;
     const onWheel = (e: WheelEvent) => {
+      // 面板可能在事件派发期间被路由/弹层卸载，避免访问已失效的滚动节点。
+      if (!box?.isConnected || !panel?.isConnected) return;
       const inside = box.contains(e.target as Node);
       if (!inside) {
         e.preventDefault();
@@ -217,8 +219,9 @@ export function AdminPosts() {
       if (!scrollable) {
         e.preventDefault();
       } else {
-        const atTop = box.scrollTop <= 0;
-        const atBottom = box.scrollTop + box.clientHeight >= box.scrollHeight - 1;
+        const currentScrollTop = box?.scrollTop ?? 0;
+        const atTop = currentScrollTop <= 0;
+        const atBottom = currentScrollTop + box.clientHeight >= box.scrollHeight - 1;
         const reachingEdge = (e.deltaY < 0 && atTop) || (e.deltaY > 0 && atBottom);
         if (reachingEdge) e.preventDefault();
       }
@@ -600,7 +603,7 @@ export function AdminPosts() {
       textarea.focus({ preventScroll: true });
       const newCursor = start + before.length + selected.length;
       textarea.setSelectionRange(newCursor, newCursor);
-      if (scrollBox) scrollBox.scrollTop = savedScrollTop;
+      if (scrollBox?.isConnected) scrollBox.scrollTop = savedScrollTop;
       window.scrollTo({ top: savedWindowScrollY, behavior: 'auto' });
     });
   };
