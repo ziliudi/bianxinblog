@@ -46,12 +46,12 @@ export const getThemeOptions = (
         contrastText: '#ffffff',
       },
       background: {
-        default: mode === 'light' ? '#f5f7ff' : '#0f111a',
-        paper: mode === 'light' ? '#ffffff' : '#1a1d2e',
+        default: mode === 'light' ? '#f6f3eb' : '#171b18',
+        paper: mode === 'light' ? '#fffdf8' : '#222822',
       },
       text: {
-        primary: mode === 'light' ? '#1a1d2e' : '#e8eaf6',
-        secondary: mode === 'light' ? '#5d6273' : '#9fa3b5',
+        primary: mode === 'light' ? '#292d27' : '#e9e5da',
+        secondary: mode === 'light' ? '#6d7167' : '#b2b8aa',
       },
       divider:
         mode === 'light'
