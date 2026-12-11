@@ -8,8 +8,13 @@ import type { HeroConfig } from '@/types';
  * 文字（标题/副标题/徽章）沿用主英雄区同一套配置，不额外提供独立配置项。
  * 视觉要点：背景为用户图片，故文字统一加高对比遮罩与阴影，保证可读性。
  */
-export const HeroFullscreen = forwardRef<HTMLDivElement, { hero?: HeroConfig; bgLoaded?: boolean }>(
-  function HeroFullscreen({ hero, bgLoaded }, ref) {
+export const HeroFullscreen = forwardRef<HTMLDivElement, {
+  hero?: HeroConfig;
+  bgLoaded?: boolean;
+  verticalPadding?: { mobile: number; desktop: number };
+  bottomGap?: { mobile: number; desktop: number };
+}>(
+  function HeroFullscreen({ hero, bgLoaded, verticalPadding = { mobile: 16, desktop: 27 }, bottomGap = { mobile: 16, desktop: 16 } }, ref) {
     const hasBg = Boolean(hero?.backgroundImage);
 
     return (
@@ -17,8 +22,10 @@ export const HeroFullscreen = forwardRef<HTMLDivElement, { hero?: HeroConfig; bg
         ref={ref}
         sx={{
           position: 'relative',
-          // 占满整屏；扣除顶栏高度让内容居中在可视区内
-          minHeight: { xs: '100dvh', md: '100dvh' },
+          // 将原本占满整屏的英雄区缩至约三分之一屏，避免首屏出现大块无效留白。
+          minHeight: '33.333dvh',
+          py: { xs: `${verticalPadding.mobile}px`, md: `${verticalPadding.desktop}px` },
+          mb: { xs: `${bottomGap.mobile}px`, md: `${bottomGap.desktop}px` },
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -70,7 +77,7 @@ export const HeroFullscreen = forwardRef<HTMLDivElement, { hero?: HeroConfig; bg
         {/* 内容层 */}
         <Container
           maxWidth="lg"
-          sx={{ position: 'relative', zIndex: 2, width: '100%', textAlign: 'center', pb: { xs: 12, md: 14 } }}
+          sx={{ position: 'relative', zIndex: 2, width: '100%', textAlign: 'center' }}
         >
           <Box sx={{ maxWidth: 720, mx: 'auto' }}>
             {hero?.badge && (
