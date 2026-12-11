@@ -1571,6 +1571,20 @@ async function getDashboard(request, env, user) {
 
 async function listAdminPosts(request, env, user) {
   await ensurePostCategoryColumn(env);
+  // 一次性整理旧文章链接：去掉 post- 和 blogger- 前缀，不保留旧链接跳转。
+  const legacySlugs = await env.DB_MAIN.prepare(
+    "SELECT id, slug FROM posts WHERE slug LIKE 'post-%' OR slug LIKE 'blogger-%'"
+  ).all();
+  for (const row of legacySlugs.results || []) {
+    const cleanSlug = String(row.slug || '').replace(/^(?:blogger-|post-)/i, '');
+    if (!cleanSlug) continue;
+    try {
+      await env.DB_MAIN.prepare('UPDATE posts SET slug = ? WHERE id = ?').bind(cleanSlug, row.id).run();
+    } catch (error) {
+      if (!String(error && error.message || error).includes('UNIQUE')) throw error;
+      await env.DB_MAIN.prepare('UPDATE posts SET slug = ? WHERE id = ?').bind(String(row.id), row.id).run();
+    }
+  }
   const url = new URL(request.url);
   const page = Math.max(1, parseInt(url.searchParams.get('page') || '1', 10));
   const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get('limit') || '10', 10)));
@@ -1671,7 +1685,7 @@ async function importPostBackup(request, env, user) {
     const title = String(item.title || '').trim();
     const content = String(item.content || '');
     if (!title || !content) { skipped++; continue; }
-    let slug = String(item.slug || '').trim() || slugify(title) || `post-${Date.now()}-${imported}`;
+    let slug = String(item.slug || '').trim().replace(/^(?:blogger-|post-)/i, '') || String(Date.now()) + String(imported).padStart(3, '0');
     const exists = await env.DB_MAIN.prepare('SELECT id FROM posts WHERE slug = ?').bind(slug).first();
     if (exists) { skipped++; continue; }
     const time = now();
@@ -1757,8 +1771,7 @@ async function createPost(request, env, user) {
   const status = body.status === 'draft' ? 'draft' : 'published';
 
   if (!title || !content) return jsonResponse(400, null, '标题和内容必填');
-  if (!slug) slug = slugify(title);
-  if (!slug) slug = `post-${Date.now()}`;
+  if (!slug) slug = String(Date.now());
 
   const time = now();
   try {
