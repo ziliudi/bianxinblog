@@ -96,10 +96,11 @@ export function Footer() {
               target="_blank"
               rel="noopener noreferrer"
               sx={{
-                color: (theme) => alpha(theme.palette.primary.main, 0.8),
+                color: 'text.primary',
+                fontWeight: 600,
                 textDecoration: 'none',
                 fontStyle: 'italic',
-                '&:hover': { color: (theme) => theme.palette.primary.main },
+                '&:hover': { color: 'primary.main', textDecoration: 'underline' },
               }}
             >
               {SITE_NAME}
