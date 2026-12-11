@@ -267,11 +267,7 @@ export function AdminLogin() {
               fontWeight: 800,
               textAlign: 'center',
               mb: 1,
-              background: (theme) => theme.palette.gradient.primary,
-              backgroundClip: 'text',
-              textFillColor: 'transparent',
-              WebkitBackgroundClip: 'text',
-              WebkitTextFillColor: 'transparent',
+              color: 'text.primary',
             }}
           >
             登录
@@ -316,7 +312,7 @@ export function AdminLogin() {
                   zIndex: 1,
                   py: 1,
                   borderRadius: (theme) => theme.shape.borderRadius * 1.5,
-                  color: tab === 0 ? 'primary.main' : 'text.secondary',
+                  color: tab === 0 ? 'text.primary' : 'text.secondary',
                   fontWeight: 600,
                   fontSize: '0.95rem',
                   textTransform: 'none',
@@ -334,7 +330,7 @@ export function AdminLogin() {
                   zIndex: 1,
                   py: 1,
                   borderRadius: (theme) => theme.shape.borderRadius * 1.5,
-                  color: tab === 1 ? 'primary.main' : 'text.secondary',
+                  color: tab === 1 ? 'text.primary' : 'text.secondary',
                   fontWeight: 600,
                   fontSize: '0.95rem',
                   textTransform: 'none',
@@ -588,14 +584,19 @@ export function AdminLogin() {
                   mt: 1,
                   py: 1.2,
                   borderRadius: (theme) => Math.max(8, theme.shape.borderRadius - 4),
-                  background: (theme) => theme.palette.gradient.primary,
+                  backgroundColor: (theme) => theme.palette.primary.dark,
+                  backgroundImage: 'none',
                   fontWeight: 700,
                   fontSize: '1rem',
-                  color: 'primary.contrastText',
+                  color: '#ffffff',
+                  '&:hover': {
+                    backgroundColor: (theme) => theme.palette.primary.main,
+                  },
                   '&.Mui-disabled': {
-                    background: (theme) => theme.palette.gradient.primary,
-                    color: 'primary.contrastText',
-                    opacity: 0.55,
+                    backgroundColor: (theme) => theme.palette.primary.dark,
+                    backgroundImage: 'none',
+                    color: '#ffffff',
+                    opacity: 0.85,
                   },
                 }}
               >
