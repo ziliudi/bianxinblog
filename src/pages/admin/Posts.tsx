@@ -2098,7 +2098,7 @@ export function AdminPosts() {
               },
             }}
           />
-           </Box>     </>
+        </Box>
       ) : (
       <Paper
         elevation={0}
