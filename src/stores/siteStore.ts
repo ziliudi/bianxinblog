@@ -259,14 +259,18 @@ function applySiteMeta(config: SiteConfig) {
     setMeta('twitter:image', absoluteImage);
   }
 
-  const faviconUrl = config.favicon || '/logo.png';
-  let link = document.querySelector('link[rel*="icon"]') as HTMLLinkElement | null;
-  if (!link) {
-    link = document.createElement('link');
-    link.rel = 'icon';
-    document.head.appendChild(link);
+  // 仅在后台明确配置自定义 Favicon 时更新；未配置时保留服务端注入的自定义图标，
+  // 不再回退到仓库内置的 /logo.png。
+  const faviconUrl = config.favicon?.trim();
+  if (faviconUrl) {
+    let link = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.href = faviconUrl;
   }
-  link.href = faviconUrl;
 
   applySiteFont(normalizeFontConfig(config.font));
   applySiteCursor(normalizeCursorConfig(config.cursor));
