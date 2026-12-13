@@ -259,17 +259,21 @@ function applySiteMeta(config: SiteConfig) {
     setMeta('twitter:image', absoluteImage);
   }
 
-  // 仅在后台明确配置自定义 Favicon 时更新；未配置时保留服务端注入的自定义图标，
-  // 不再回退到仓库内置的 /logo.png。
-  const faviconUrl = config.favicon?.trim();
+  // 前端与 Worker 使用相同的图标优先级：独立 Favicon 优先，其次使用站点 Logo。
+  // 没有自定义图标时不回退到仓库默认图片，也不覆盖 Worker 已注入的标签。
+  const faviconUrl = (config.favicon || config.logo || '').trim();
   if (faviconUrl) {
-    let link = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
-    if (!link) {
-      link = document.createElement('link');
-      link.rel = 'icon';
-      document.head.appendChild(link);
-    }
-    link.href = faviconUrl;
+    const absoluteFaviconUrl = faviconUrl.startsWith('http') || faviconUrl.startsWith('data:')
+      ? faviconUrl
+      : `${origin}${faviconUrl.startsWith('/') ? '' : '/'}${faviconUrl}`;
+    const iconLinks = Array.from(
+      document.querySelectorAll('link[rel="icon"], link[rel="shortcut icon"]')
+    ) as HTMLLinkElement[];
+    const link = iconLinks.shift() || document.createElement('link');
+    iconLinks.forEach((item) => item.remove());
+    link.rel = 'icon';
+    link.href = absoluteFaviconUrl;
+    if (!link.isConnected) document.head.appendChild(link);
   }
 
   applySiteFont(normalizeFontConfig(config.font));
