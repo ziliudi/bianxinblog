@@ -865,6 +865,12 @@ function injectSiteMeta(html, config, requestUrl) {
   const themeColor = escapeHtmlMeta(config.pwaThemeColor || '#ffffff');
   const origin = new URL(requestUrl).origin;
 
+  let favicon = config.favicon || config.logo || '';
+  if (favicon && !favicon.startsWith('http') && !favicon.startsWith('data:')) {
+    favicon = origin + (favicon.startsWith('/') ? '' : '/') + favicon;
+  }
+  favicon = escapeHtmlMeta(favicon);
+
   let image = config.shareImage || config.logo || '/logo.png';
   if (image.startsWith('data:')) {
     image = '/logo.png';
@@ -885,6 +891,7 @@ function injectSiteMeta(html, config, requestUrl) {
   );
 
   const metaTags = [
+    ...(favicon ? [`<link rel="icon" href="${favicon}" />`] : []),
     `<link rel="manifest" href="/manifest.json?v=2" />`,
     `<link rel="alternate" type="application/rss+xml" title="${title}" href="${origin}/rss.xml" />`,
     `<meta name="theme-color" content="${themeColor}" />`,
@@ -907,10 +914,15 @@ async function getManifest(env, requestUrl) {
     const name = config.siteName || 'XinBlog';
     const shortName = name.length > 12 ? `${name.slice(0, 11)}…` : name;
 
-    let iconSrc = config.logo || config.favicon || '/logo.png';
+    let iconSrc = config.favicon || config.logo || '';
     if (iconSrc && !iconSrc.startsWith('http') && !iconSrc.startsWith('data:')) {
       iconSrc = origin + (iconSrc.startsWith('/') ? '' : '/') + iconSrc;
     }
+
+    const icons = iconSrc ? [
+      { src: iconSrc, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
+      { src: iconSrc, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
+    ] : [];
 
     const manifest = {
       name,
@@ -921,10 +933,7 @@ async function getManifest(env, requestUrl) {
       background_color: config.pwaThemeColor || '#ffffff',
       theme_color: config.pwaThemeColor || '#ffffff',
       lang: config.language || 'zh-CN',
-      icons: [
-        { src: iconSrc, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
-        { src: iconSrc, sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
-      ],
+      icons,
     };
 
     return new Response(JSON.stringify(manifest), {
